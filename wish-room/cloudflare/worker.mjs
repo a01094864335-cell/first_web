@@ -110,10 +110,27 @@ export class WishRoom extends DurableObject {
     for(const stream of this.streams) if(!only||only===stream.id) this.emit(stream,data);
   }
 
+  startStarClock(player,visitor){
+    clearTimeout(player.starTimer);
+    player.starTimer=setTimeout(()=>{
+      const grant=this.queue.then(async()=>{
+        if(this.players.get(player.id)!==player||player.disconnect) return;
+        const now=Date.now();
+        const result=await this.env.DB.prepare('UPDATE visitors SET stars=stars+1,earned=? WHERE id=? AND stars<99 AND earned<=? RETURNING stars')
+          .bind(now,visitor.id,now-5000).first();
+        if(result) this.send({type:'wallet',stars:result.stars},player.id);
+      });
+      this.queue=grant.catch(error=>console.error(error)).finally(()=>{
+        if(this.players.get(player.id)===player&&!player.disconnect) this.startStarClock(player,visitor);
+      });
+    },5000);
+  }
+
   depart(id){
     const player=this.players.get(id);
     if(!player) return;
     clearTimeout(player.disconnect);
+    clearTimeout(player.starTimer);
     this.players.delete(id);
     this.send({type:'leave',id});
   }
@@ -124,6 +141,7 @@ export class WishRoom extends DurableObject {
     const player=this.players.get(stream.id);
     if(player&&![...this.streams].some(other=>other.id===stream.id)){
       clearTimeout(player.disconnect);
+      clearTimeout(player.starTimer);
       player.disconnect=setTimeout(()=>this.depart(stream.id),15000);
     }
   }
@@ -131,7 +149,11 @@ export class WishRoom extends DurableObject {
   connect(room,visitor,blockedUntil){
     const stream={id:visitor.player};
     const player=this.players.get(stream.id);
-    if(player) clearTimeout(player.disconnect);
+    if(player&&player.disconnect){
+      clearTimeout(player.disconnect);
+      player.disconnect=null;
+      this.startStarClock(player,visitor);
+    }
     const body=new ReadableStream({
       start:controller=>{
         stream.controller=controller;
@@ -190,6 +212,7 @@ export class WishRoom extends DurableObject {
         const seat=seats.findIndex((_,index)=>!occupied.has(index));
         player={id:who,action:'idle',position:seats[seat],shirt:colors[seat%colors.length],seat,nickname:visitor.nickname};
         this.players.set(who,player);
+        this.startStarClock(player,visitor);
         this.send({type:'hello',...this.publicPlayer(player)});
       }
       return json({player:this.publicPlayer(player),stars:visitor.stars});
