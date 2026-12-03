@@ -45,7 +45,7 @@ try{
  await command(b,{type:'tap',action:'thumb',event});
  await command(b,{type:'tap',action:'thumb',event});
  const tap=await a.next();assert.deepEqual(tap.scores,{pray:0,bow:0,thumb:1,dab:0});
- assert.equal((await command(b,{type:'effect',message:'rocket'})).value.stars,1);
+ assert.equal((await command(b,{type:'effect',message:'rocket'})).value.stars,0);
  assert.equal((await a.next()).effect.id,'rocket');
  await command(b,{type:'chat',message:'같이 빌자!'});
  assert.equal((await a.next()).message,'같이 빌자!');
@@ -59,13 +59,22 @@ try{
  await command(b,{type:'join'},403);
  const reopened=await connect(path,b.cookie);
  assert.equal(reopened.snapshot.scores.thumb,1);
- assert.equal(reopened.snapshot.stars,1);
+ assert.equal(reopened.snapshot.stars,0);
  assert.equal(await command(a,{type:'leave'}).then(r=>r.value.ok),true);
  const empty=await connect(path,a.cookie);
  assert.equal(empty.snapshot.players.length,0);
  assert.equal(empty.snapshot.scores.thumb,1);
  const otherFromB=await connect('/api/rooms/'+other,b.cookie);
- assert.equal(otherFromB.snapshot.stars,1);
+ assert.equal(otherFromB.snapshot.stars,0);
+ await post('/api/rooms/'+other+'/command',{type:'join'},otherFromB.cookie);
+ const joinedAt=Date.now();
+ let earned;
+ while(!earned){
+   const data=await otherFromB.next();
+   if(data.type==='wallet') earned=data;
+ }
+ assert(Date.now()-joinedAt>=4700);
+ assert.equal(earned.stars,1);
  assert.equal(otherPipe.snapshot.scores.thumb,0);
  await command(a,{type:'close'});
  assert.equal((await connect(path,b.cookie)).snapshot.closed,true);
