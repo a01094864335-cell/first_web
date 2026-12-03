@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {readFileSync,mkdirSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {actions,effects} from './rules.mjs';
+import {actions,effects,themes} from './rules.mjs';
 
 const filename=process.env.WISH_DB||resolve('data/wish-room.sqlite');
 if(filename!==':memory:') mkdirSync(dirname(filename),{recursive:true});
@@ -15,6 +15,9 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS kicks (room TEXT NOT NULL, player TEXT NOT NULL, until INTEGER NOT NULL, PRIMARY KEY(room,player));
   CREATE TABLE IF NOT EXISTS taps (room TEXT NOT NULL, player TEXT NOT NULL, event TEXT NOT NULL, PRIMARY KEY(room,player,event));
 `);
+if(!db.prepare('PRAGMA table_info(rooms)').all().some(column=>column.name==='theme')){
+  db.exec("ALTER TABLE rooms ADD COLUMN theme TEXT NOT NULL DEFAULT 'paper'");
+}
 const page=readFileSync(new URL('./index.html',import.meta.url));
 const activeRooms=new Map();
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
@@ -132,7 +135,7 @@ const server=createServer(async(req,res)=>{
         player.disconnect=null;
         startStarClock(player,visitor);
       }
-      emit(res,{type:'snapshot',self:visitor.player,title:room.title,owner:room.owner===visitor.id,closed:!!room.closed,
+      emit(res,{type:'snapshot',self:visitor.player,title:room.title,theme:room.theme,owner:room.owner===visitor.id,closed:!!room.closed,
         blockedUntil:kickUntil(id,visitor.player),stars:wallet(visitor),scores:records(room),players:[...live.players.values()].map(publicPlayer)});
       const heartbeat=setInterval(()=>res.write(': ping\n\n'),12000);
       res.on('close',()=>{
@@ -155,6 +158,13 @@ const server=createServer(async(req,res)=>{
     const live=runtime(id);
     const playerId=visitor.player;
     const now=Date.now();
+    if(data.type==='theme'){
+      if(room.owner!==visitor.id) fail(403,'방장만 배경을 바꿀 수 있어요.');
+      if(!themes.includes(data.theme)) fail(400,'배경을 확인해 주세요.');
+      db.prepare('UPDATE rooms SET theme=? WHERE id=?').run(data.theme,id);
+      broadcast(live,{type:'theme',theme:data.theme});
+      return json(res,200,{theme:data.theme});
+    }
     if(data.type==='close'||data.type==='kick'){
       if(room.owner!==visitor.id) fail(403,'방장만 사용할 수 있어요.');
       if(data.type==='close'){
