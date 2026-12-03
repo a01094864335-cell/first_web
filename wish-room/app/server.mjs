@@ -48,6 +48,7 @@ function leave(room,live,id){
   const player=live.players.get(id);
   if(!player) return;
   clearTimeout(player.disconnect);
+  clearTimeout(player.starTimer);
   live.players.delete(id);
   broadcast(live,{type:'leave',id});
   cleanup(room,live);
@@ -59,6 +60,17 @@ function notifyWallet(visitor){
     for(const stream of live.streams) if(stream.id===visitor.player) emit(stream.res,{type:'wallet',stars});
   }
   return stars;
+}
+function startStarClock(player,visitor){
+  clearTimeout(player.starTimer);
+  player.starTimer=setTimeout(()=>{
+    const now=Date.now();
+    const granted=db.prepare('UPDATE visitors SET stars=stars+1, earned=? WHERE id=? AND stars<99 AND earned<=?')
+      .run(now,visitor.id,now-5000).changes;
+    if(granted) notifyWallet(visitor);
+    startStarClock(player,visitor);
+  },5000);
+  player.starTimer.unref();
 }
 function identify(req,res){
   const token=req.headers.cookie?.match(/(?:^|;\s*)wish_guest=([a-f0-9-]{36})(?:;|$)/)?.[1];
@@ -115,7 +127,11 @@ const server=createServer(async(req,res)=>{
       const stream={res,id:visitor.player};
       live.streams.add(stream);
       const player=live.players.get(visitor.player);
-      if(player) clearTimeout(player.disconnect);
+      if(player&&player.disconnect){
+        clearTimeout(player.disconnect);
+        player.disconnect=null;
+        startStarClock(player,visitor);
+      }
       emit(res,{type:'snapshot',self:visitor.player,title:room.title,owner:room.owner===visitor.id,closed:!!room.closed,
         blockedUntil:kickUntil(id,visitor.player),stars:wallet(visitor),scores:records(room),players:[...live.players.values()].map(publicPlayer)});
       const heartbeat=setInterval(()=>res.write(': ping\n\n'),12000);
@@ -125,6 +141,7 @@ const server=createServer(async(req,res)=>{
         const current=live.players.get(visitor.player);
         if(current&&![...live.streams].some(other=>other.id===visitor.player)){
           clearTimeout(current.disconnect);
+          clearTimeout(current.starTimer);
           current.disconnect=setTimeout(()=>leave(id,live,visitor.player),15000);
           current.disconnect.unref();
         }
@@ -166,6 +183,7 @@ const server=createServer(async(req,res)=>{
         const seat=seats.findIndex((_,index)=>![...live.players.values()].some(p=>p.seat===index));
         player={id:playerId,action:'idle',position:seats[seat],shirt:colors[seat%colors.length],seat,nickname:visitor.nickname};
         live.players.set(playerId,player);
+        startStarClock(player,visitor);
         broadcast(live,{type:'hello',...publicPlayer(player)});
       }
       return json(res,200,{player:publicPlayer(player),stars:wallet(visitor)});
@@ -183,7 +201,6 @@ const server=createServer(async(req,res)=>{
         const fresh=db.prepare('INSERT OR IGNORE INTO taps VALUES(?,?,?)').run(id,playerId,data.event).changes;
         if(fresh){
           db.prepare(`UPDATE rooms SET ${data.action}=${data.action}+1 WHERE id=?`).run(id);
-          db.prepare('UPDATE visitors SET stars=stars+1, earned=? WHERE id=? AND stars<99 AND earned<=?').run(now,visitor.id,now-2500);
         }
         db.exec('COMMIT');
         if(!fresh) return json(res,200,{ok:true,stars:wallet(visitor)});
