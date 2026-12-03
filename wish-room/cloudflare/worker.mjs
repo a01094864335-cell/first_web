@@ -1,5 +1,5 @@
 import {DurableObject} from 'cloudflare:workers';
-import {actions,effects} from '../app/rules.mjs';
+import {actions,effects,themes} from '../app/rules.mjs';
 
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
 const colors=['#ab9ae4','#e99185','#a9cde0','#f2c95e','#a4c180'];
@@ -158,7 +158,7 @@ export class WishRoom extends DurableObject {
       start:controller=>{
         stream.controller=controller;
         this.streams.add(stream);
-        this.emit(stream,{type:'snapshot',self:stream.id,title:room.title,owner:room.owner===visitor.id,
+        this.emit(stream,{type:'snapshot',self:stream.id,title:room.title,theme:room.theme,owner:room.owner===visitor.id,
           closed:!!room.closed,blockedUntil,stars:visitor.stars,scores:scores(room),
           players:[...this.players.values()].map(member=>this.publicPlayer(member))});
         stream.heartbeat=setInterval(()=>{
@@ -183,6 +183,13 @@ export class WishRoom extends DurableObject {
     if(request.method==='GET') return this.connect(room,visitor,(await restriction())??0);
     if(room.closed) reject(410,'방장이 닫은 소원방이에요.');
     const data=await request.json();
+    if(data.type==='theme'){
+      if(room.owner!==visitor.id) reject(403,'방장만 배경을 바꿀 수 있어요.');
+      if(!themes.includes(data.theme)) reject(400,'배경을 확인해 주세요.');
+      await db.prepare('UPDATE rooms SET theme=? WHERE id=?').bind(data.theme,id).run();
+      this.send({type:'theme',theme:data.theme});
+      return json({theme:data.theme});
+    }
     if(data.type==='close'||data.type==='kick'){
       if(room.owner!==visitor.id) reject(403,'방장만 사용할 수 있어요.');
       if(data.type==='close'){

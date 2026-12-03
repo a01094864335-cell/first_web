@@ -79,6 +79,21 @@ dialog input{width:100%;font:inherit;font-size:16px;border:1px solid #625b50;pad
 .member-list button{padding:5px 7px;font-size:12px}
 .room-state{flex-wrap:wrap;justify-content:flex-end}
 header h1{overflow-wrap:anywhere}
+.world[data-theme=grass],.theme-swatch[data-theme=grass]{
+  background:radial-gradient(ellipse at 22% 30%,#ebedb8 0 12%,transparent 42%),repeating-linear-gradient(155deg,#ccdca8 0 38px,#d4e2b4 38px 76px);
+}
+.world[data-theme=sunset],.theme-swatch[data-theme=sunset]{
+  background:radial-gradient(ellipse at 80% 16%,#fff0b2 0 8%,transparent 35%),repeating-linear-gradient(170deg,#d88d7430 0 1px,transparent 1px 48px),linear-gradient(#f2ad8d,#f5d99f 80%);
+}
+.world[data-theme=night],.theme-swatch[data-theme=night]{
+  background:radial-gradient(circle,#f8df9d 1px,transparent 1.5px) 9px 10px/74px 53px,radial-gradient(circle,#c0bad0 1px,transparent 1.5px) 32px 26px/53px 47px,radial-gradient(ellipse at 48% 88%,#655d85,#303054 80%);
+}
+.world[data-theme=night] .move-tip{color:#f8ead0}
+.theme-options{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.theme-options button{display:grid;gap:6px;padding:7px;font-size:13px}
+.theme-options button[aria-pressed=true]{background:#efd1b4}
+.theme-swatch{display:block;height:44px;border-radius:8px;background:repeating-linear-gradient(#e5e7d4 0 11px,#cbd0b8 11px 12px,#e5e7d4 12px 14px)}
+.theme-error{font-size:13px;color:#872f25}
 </style>
 <main class="home" hidden>
 <small>✦ 소원방</small>
@@ -102,7 +117,7 @@ header h1{overflow-wrap:anywhere}
 
 </dialog>
 <main class="room" hidden>
-<header><div><a class="room-home">← 소원방</a><h1 class="wish-title"></h1></div><div class="room-state"><span class="count">0명 접속</span><button class="members" type="button">참가자</button><button class="invite" type="button">초대</button><button class="leave" hidden>나가기 ↗</button></div></header>
+<header><div><a class="room-home">← 소원방</a><h1 class="wish-title"></h1></div><div class="room-state"><span class="count">0명 접속</span><button class="members" type="button">참가자</button><button class="decorate" type="button" hidden>꾸미기</button><button class="invite" type="button">초대</button><button class="leave" hidden>나가기 ↗</button></div></header>
 <aside class="bulletin" aria-label="소원방 속보">
 <span class="bulletin-label">● 속보</span>
 <div class="bulletin-window" tabindex="0" aria-label="흐르는 방 정보">
@@ -131,6 +146,12 @@ header h1{overflow-wrap:anywhere}
 <form class="nickname-form"><label>내 닉네임<input name="nickname" maxlength="16" required></label><div class="sheet-actions"><button>닉네임 저장</button></div></form>
 <ul class="member-list"></ul>
 <div class="sheet-actions"><button class="close-members" type="button">닫기</button><button class="close-room" type="button" hidden>방 닫기</button></div>
+</dialog>
+<dialog class="theme-sheet">
+<h2>방 꾸미기</h2>
+<div class="theme-options"></div>
+<p class="theme-error" role="status" hidden></p>
+<div class="sheet-actions"><button class="close-theme" type="button">닫기</button></div>
 </dialog>
 <dialog class="star-sheet">
 <h2>별 효과</h2>
@@ -650,7 +671,7 @@ function character(x,y,s,player,t,scale=1){
   }
   if(player[4]||player===mine){
     ctx.font='bold 11px system-ui';
-    ctx.fillStyle=ink;
+    ctx.fillStyle=currentTheme==='night'?'#fff3d8':ink;
     ctx.textAlign='center';
     ctx.fillText(player===mine?'나':player[4],0,34);
   }
@@ -673,13 +694,15 @@ function draw(ms){
   }
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,w,h);
-  ctx.strokeStyle='#cbd0b8';
-  ctx.lineWidth=1;
-  for(let y=48;y<h;y+=32){
-    ctx.beginPath();
-    ctx.moveTo(0,y);
-    ctx.lineTo(w,y);
-    ctx.stroke();
+  if(currentTheme==='paper'){
+    ctx.strokeStyle='#cbd0b8';
+    ctx.lineWidth=1;
+    for(let y=48;y<h;y+=32){
+      ctx.beginPath();
+      ctx.moveTo(0,y);
+      ctx.lineTo(w,y);
+      ctx.stroke();
+    }
   }
   const s=Math.min(w/390,h/490,1.14);
   drawBoostEffects(ms,w,h,s);
@@ -752,6 +775,48 @@ const closeRoom=document.querySelector('.close-room');
 const nicknameForm=document.querySelector('.nickname-form');
 const nicknameInput=nicknameForm.querySelector('input');
 const muted=new Set();
+const themeNames={paper:'메모지',grass:'잔디마당',sunset:'노을 모래밭',night:'별밤 광장'};
+const themeSheet=document.querySelector('.theme-sheet');
+const decorate=document.querySelector('.decorate');
+const themeError=document.querySelector('.theme-error');
+const themeOptions=document.querySelector('.theme-options');
+let currentTheme='paper';
+function applyTheme(theme){
+  currentTheme=Object.hasOwn(themeNames,theme)?theme:'paper';
+  canvas.parentElement.dataset.theme=currentTheme;
+  for(const button of themeOptions.children) button.setAttribute('aria-pressed',String(button.dataset.theme===currentTheme));
+}
+for(const [theme,name] of Object.entries(themeNames)){
+  const button=document.createElement('button');
+  button.type='button';
+  button.dataset.theme=theme;
+  const swatch=document.createElement('span');
+  swatch.className='theme-swatch';
+  swatch.dataset.theme=theme;
+  swatch.setAttribute('aria-hidden','true');
+  const title=document.createElement('span');
+  title.textContent=name;
+  button.append(swatch,title);
+  button.addEventListener('click',async()=>{
+    themeError.hidden=true;
+    button.disabled=true;
+    try{
+      const {theme:confirmed}=await command({type:'theme',theme});
+      applyTheme(confirmed);
+      themeSheet.close();
+    }catch(error){
+      themeError.textContent=error.message;
+      themeError.hidden=false;
+    }finally{button.disabled=false;}
+  });
+  themeOptions.append(button);
+}
+decorate.addEventListener('click',()=>{
+  themeError.hidden=true;
+  themeSheet.showModal();
+});
+document.querySelector('.close-theme').addEventListener('click',()=>themeSheet.close());
+
 
 async function request(url,body){
   const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -878,6 +943,7 @@ function forgetPeer(id){
   peers.delete(id);
 }
 function receiveRoomMessage(data){
+  if(data.type==='theme'){applyTheme(data.theme);return;}
   if(data.type==='wallet'){
     wallet.stars=data.stars;
     updatePower(performance.now());
@@ -889,6 +955,8 @@ function receiveRoomMessage(data){
     ready=true;
     selfId=data.self;
     isOwner=data.owner;
+    applyTheme(data.theme);
+    decorate.hidden=!isOwner||data.closed;
     closed=data.closed;
     blockedUntil=data.blockedUntil;
     wallet.stars=data.stars;
@@ -912,6 +980,7 @@ function receiveRoomMessage(data){
   }
   if(data.type==='closed'||data.type==='kicked'){
     closed=data.type==='closed';
+    if(closed){decorate.hidden=true;themeSheet.close();}
     if(data.until) blockedUntil=data.until;
     if(presence!=='outside') finishTransition(false,performance.now());
     memberSheet.close();
@@ -997,6 +1066,9 @@ function setRoom(id,title){
   closed=false;
   blockedUntil=0;
   isOwner=false;
+  decorate.hidden=true;
+  themeSheet.close();
+  applyTheme('paper');
   clearTimeout(blockTimer);
   for(const player of bubbles.keys()) removeBubble(player);
   peers.clear();

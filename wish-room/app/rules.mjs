@@ -5,3 +5,5 @@ export const effects={
   trail:{cost:2,ms:4200},hearts:{cost:1,ms:2500},echo:{cost:2,ms:2200,action:'dab'},
   wave:{cost:2,ms:1800,action:'bow'}
 };
+
+export const themes=['paper','grass','sunset','night'];
