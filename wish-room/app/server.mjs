@@ -1,0 +1,223 @@
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {readFileSync,mkdirSync} from 'node:fs';
+import {dirname,resolve} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {actions,effects} from './rules.mjs';
+
+const filename=process.env.WISH_DB||resolve('data/wish-room.sqlite');
+if(filename!==':memory:') mkdirSync(dirname(filename),{recursive:true});
+const db=new DatabaseSync(filename);
+db.exec(`
+  PRAGMA journal_mode=WAL;
+  CREATE TABLE IF NOT EXISTS visitors (id TEXT PRIMARY KEY, player TEXT NOT NULL UNIQUE, stars INTEGER NOT NULL DEFAULT 3, earned INTEGER NOT NULL DEFAULT 0, nickname TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, title TEXT NOT NULL, owner TEXT NOT NULL, closed INTEGER NOT NULL DEFAULT 0, pray INTEGER NOT NULL DEFAULT 0, bow INTEGER NOT NULL DEFAULT 0, thumb INTEGER NOT NULL DEFAULT 0, dab INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS kicks (room TEXT NOT NULL, player TEXT NOT NULL, until INTEGER NOT NULL, PRIMARY KEY(room,player));
+  CREATE TABLE IF NOT EXISTS taps (room TEXT NOT NULL, player TEXT NOT NULL, event TEXT NOT NULL, PRIMARY KEY(room,player,event));
+`);
+const page=readFileSync(new URL('./index.html',import.meta.url));
+const activeRooms=new Map();
+const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
+const colors=['#ab9ae4','#e99185','#a9cde0','#f2c95e','#a4c180'];
+const uuid=/^[a-f0-9-]{36}$/;
+const getRoom=id=>db.prepare('SELECT * FROM rooms WHERE id=?').get(id);
+const getVisitor=id=>db.prepare('SELECT * FROM visitors WHERE id=?').get(id);
+function fail(status,message){throw Object.assign(new Error(message),{status});}
+function runtime(id){
+  if(!activeRooms.has(id)) activeRooms.set(id,{players:new Map(),streams:new Set()});
+  return activeRooms.get(id);
+}
+function cleanup(id,live){
+  if(!live.players.size&&!live.streams.size) activeRooms.delete(id);
+}
+function json(res,status,body){
+  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
+  res.end(JSON.stringify(body));
+}
+function emit(res,data){if(!res.destroyed) res.write('data: '+JSON.stringify(data)+'\n\n');}
+function broadcast(live,data){for(const stream of live.streams) emit(stream.res,data);}
+const records=room=>Object.fromEntries(actions.map(action=>[action,room[action]]));
+function publicPlayer(player){
+  return {id:player.id,nickname:player.nickname,position:player.position,action:player.action,shirt:player.shirt,
+    effect:player.effect?.until>Date.now()?player.effect:null};
+}
+function kickUntil(room,player){
+  return db.prepare('SELECT until FROM kicks WHERE room=? AND player=?').get(room,player)?.until??0;
+}
+function leave(room,live,id){
+  const player=live.players.get(id);
+  if(!player) return;
+  clearTimeout(player.disconnect);
+  live.players.delete(id);
+  broadcast(live,{type:'leave',id});
+  cleanup(room,live);
+}
+function wallet(visitor){return getVisitor(visitor.id).stars;}
+function notifyWallet(visitor){
+  const stars=wallet(visitor);
+  for(const live of activeRooms.values()){
+    for(const stream of live.streams) if(stream.id===visitor.player) emit(stream.res,{type:'wallet',stars});
+  }
+  return stars;
+}
+function identify(req,res){
+  const token=req.headers.cookie?.match(/(?:^|;\s*)wish_guest=([a-f0-9-]{36})(?:;|$)/)?.[1];
+  if(token){
+    const visitor=getVisitor(token);
+    if(visitor) return visitor;
+  }
+  const id=randomUUID(),player=randomUUID();
+  const nickname='소원친구 '+player.slice(0,4).toUpperCase();
+  db.prepare('INSERT INTO visitors(id,player,nickname) VALUES(?,?,?)').run(id,player,nickname);
+  res.setHeader('Set-Cookie',`wish_guest=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${req.socket.encrypted||req.headers['x-forwarded-proto']==='https'?'; Secure':''}`);
+  return getVisitor(id);
+}
+async function payload(req){
+  if(!req.headers['content-type']?.startsWith('application/json')) fail(415,'요청 형식을 확인해 주세요.');
+  let source='';
+  req.setEncoding('utf8');
+  for await(const chunk of req){
+    source+=chunk;
+    if(source.length>4096) fail(413,'요청이 너무 길어요.');
+  }
+  try{return JSON.parse(source)||{};}catch{fail(400,'요청을 읽을 수 없어요.');}
+}
+function cleanText(value,max){
+  return typeof value==='string'?Array.from(value.replace(/[\u0000-\u001f\u007f]/g,'').trim()).slice(0,max).join(''):'';
+}
+function requireOpen(room){
+  if(room.closed) fail(410,'방장이 닫은 소원방이에요.');
+}
+
+const server=createServer(async(req,res)=>{
+  try{
+    const url=new URL(req.url,'http://localhost');
+    if(req.method==='GET'&&url.pathname==='/'){
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'});
+      return res.end(page);
+    }
+    const route=url.pathname.match(/^\/api\/rooms(?:\/([a-f\d-]{36})(?:\/(events|command))?)?$/);
+    if(!route) return json(res,404,{error:'페이지를 찾을 수 없어요.'});
+    const visitor=identify(req,res);
+    if(req.method==='POST'&&!route[1]){
+      const title=cleanText((await payload(req)).title,36);
+      if(!title) fail(400,'소원 제목을 입력해 주세요.');
+      const id=randomUUID();
+      db.prepare('INSERT INTO rooms(id,title,owner) VALUES(?,?,?)').run(id,title,visitor.id);
+      return json(res,201,{id});
+    }
+    const id=route[1];
+    const room=getRoom(id);
+    if(!room) fail(404,'소원방을 찾을 수 없어요.');
+    if(req.method==='GET'&&route[2]==='events'){
+      const live=runtime(id);
+      res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no'});
+      const stream={res,id:visitor.player};
+      live.streams.add(stream);
+      const player=live.players.get(visitor.player);
+      if(player) clearTimeout(player.disconnect);
+      emit(res,{type:'snapshot',self:visitor.player,title:room.title,owner:room.owner===visitor.id,closed:!!room.closed,
+        blockedUntil:kickUntil(id,visitor.player),stars:wallet(visitor),scores:records(room),players:[...live.players.values()].map(publicPlayer)});
+      const heartbeat=setInterval(()=>res.write(': ping\n\n'),12000);
+      res.on('close',()=>{
+        clearInterval(heartbeat);
+        live.streams.delete(stream);
+        const current=live.players.get(visitor.player);
+        if(current&&![...live.streams].some(other=>other.id===visitor.player)){
+          clearTimeout(current.disconnect);
+          current.disconnect=setTimeout(()=>leave(id,live,visitor.player),15000);
+          current.disconnect.unref();
+        }
+        cleanup(id,live);
+      });
+      return;
+    }
+    if(req.method!=='POST'||route[2]!=='command') fail(405,'지원하지 않는 요청이에요.');
+    const data=await payload(req);
+    requireOpen(getRoom(id));
+    const live=runtime(id);
+    const playerId=visitor.player;
+    const now=Date.now();
+    if(data.type==='close'||data.type==='kick'){
+      if(room.owner!==visitor.id) fail(403,'방장만 사용할 수 있어요.');
+      if(data.type==='close'){
+        db.prepare('UPDATE rooms SET closed=1 WHERE id=?').run(id);
+        broadcast(live,{type:'closed'});
+        for(const member of [...live.players.keys()]) leave(id,live,member);
+      }else{
+        if(data.target===playerId||!live.players.has(data.target)) fail(404,'참가자를 찾을 수 없어요.');
+        const until=now+30*60*1000;
+        db.prepare('INSERT OR REPLACE INTO kicks(room,player,until) VALUES(?,?,?)').run(id,data.target,until);
+        for(const stream of live.streams) if(stream.id===data.target) emit(stream.res,{type:'kicked',until});
+        leave(id,live,data.target);
+      }
+      return json(res,200,{ok:true});
+    }
+    if(data.type==='leave'){
+      leave(id,live,playerId);
+      return json(res,200,{ok:true});
+    }
+    let player=live.players.get(playerId);
+    if(data.type==='join'){
+      if(kickUntil(id,playerId)>now) fail(403,'잠시 후 다시 입장할 수 있어요.');
+      if(![...live.streams].some(stream=>stream.id===playerId)) fail(409,'실시간 연결 후 다시 입장해 주세요.');
+      if(!player){
+        if(live.players.size>=seats.length) fail(409,'방이 가득 찼어요. 자리가 나면 다시 입장해 주세요.');
+        const seat=seats.findIndex((_,index)=>![...live.players.values()].some(p=>p.seat===index));
+        player={id:playerId,action:'idle',position:seats[seat],shirt:colors[seat%colors.length],seat,nickname:visitor.nickname};
+        live.players.set(playerId,player);
+        broadcast(live,{type:'hello',...publicPlayer(player)});
+      }
+      return json(res,200,{player:publicPlayer(player),stars:wallet(visitor)});
+    }
+    if(!player) fail(403,'먼저 소원방에 입장해 주세요.');
+    let response={ok:true};
+    if(data.type==='move'){
+      if(!Array.isArray(data.position)||data.position.length!==2||!data.position.every(Number.isFinite)) fail(400,'이동 위치가 올바르지 않아요.');
+      const [x,y]=data.position;
+      player.position=[Math.max(.10,Math.min(.90,x)),Math.max(.22,Math.min(.88,y))];
+    }else if(data.type==='tap'){
+      if(!actions.includes(data.action)||typeof data.event!=='string'||!uuid.test(data.event)) fail(400,'액션을 확인해 주세요.');
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        const fresh=db.prepare('INSERT OR IGNORE INTO taps VALUES(?,?,?)').run(id,playerId,data.event).changes;
+        if(fresh){
+          db.prepare(`UPDATE rooms SET ${data.action}=${data.action}+1 WHERE id=?`).run(id);
+          db.prepare('UPDATE visitors SET stars=stars+1, earned=? WHERE id=? AND stars<99 AND earned<=?').run(now,visitor.id,now-2500);
+        }
+        db.exec('COMMIT');
+        if(!fresh) return json(res,200,{ok:true,stars:wallet(visitor)});
+      }catch(error){db.exec('ROLLBACK');throw error;}
+      player.action=data.action;
+      response.stars=notifyWallet(visitor);
+    }else if(data.type==='chat'){
+      data.message=cleanText(data.message,48);
+      if(!data.message) fail(400,'메시지를 입력해 주세요.');
+      if(now-(player.lastChat??0)<700) fail(429,'잠깐만요. 메시지를 너무 빠르게 보내고 있어요.');
+      player.lastChat=now;
+    }else if(data.type==='nickname'){
+      const nickname=cleanText(data.message,16);
+      if(!nickname) fail(400,'닉네임을 입력해 주세요.');
+      player.nickname=nickname;
+      db.prepare('UPDATE visitors SET nickname=? WHERE id=?').run(player.nickname,visitor.id);
+    }else if(data.type==='effect'){
+      const effect=Object.hasOwn(effects,data.message)?effects[data.message]:null;
+      if(!effect||(effect.action&&effect.action!==player.action)) fail(409,'해당 자세에서 쓸 수 있어요.');
+      if(player.effect?.until>now) fail(409,'효과가 끝나면 다시 쓸 수 있어요.');
+      const spent=db.prepare('UPDATE visitors SET stars=stars-? WHERE id=? AND stars>=?').run(effect.cost,visitor.id,effect.cost).changes;
+      if(!spent) fail(409,'별이 부족해요.');
+      player.effect={id:data.message,start:now,until:now+effect.ms};
+      response.stars=notifyWallet(visitor);
+    }else fail(400,'지원하지 않는 동작이에요.');
+    broadcast(live,{type:data.type,...publicPlayer(player),message:data.message,
+      ...(data.type==='tap'?{scores:records(getRoom(id))}:{})});
+    return json(res,200,response);
+  }catch(error){
+    if(!error.status) console.error(error);
+    if(!res.headersSent&&!res.destroyed) json(res,error.status||500,{error:error.status?error.message:'잠시 후 다시 시도해 주세요.'});
+    else if(!res.writableEnded) res.end();
+  }
+});
+server.listen(Number(process.env.PORT||3000),process.env.HOST||'0.0.0.0',()=>{
+  console.log('Wish room listening on '+server.address().port);
+});
