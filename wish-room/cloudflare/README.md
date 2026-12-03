@@ -24,3 +24,19 @@ npx wrangler@4.170.0 dev
 5. `npx wrangler@4.170.0 deploy`로 배포한 뒤 반환된 HTTPS URL의 `/healthz`와 두 세션 입장을 확인합니다.
 
 기존 Node SQLite DB에 실제 운영 데이터가 있다면 배포 전에 별도의 데이터 이관이 필요합니다. 이 구성은 빈 로컬 D1에서 검증하는 초기 스키마입니다.
+
+### Cloudflare Workers Builds에서 GitHub 배포
+
+Cloudflare 대시보드의 Workers & Pages에서 기존 `first_web` 저장소를 연결하고 아래 값을 설정합니다.
+
+| 설정 | 값 |
+| --- | --- |
+| Worker 이름 | `wish-room` |
+| 배포 브랜치 | `codex/wish-room-live` (PR 병합 후 `main`으로 변경) |
+| 루트 디렉터리 | `wish-room/cloudflare` |
+| 빌드 명령 | 비워 둠 |
+| 배포 명령 | `bash deploy.sh` |
+
+배포 권한에 Workers Scripts Edit와 D1 Edit가 필요합니다. 계정의 기존 `wish-room` DB를 재사용하며, 없으면 생성합니다. 다른 이름의 기존 DB를 사용하려면 빌드 환경에 `WISH_D1_DATABASE_ID`를 지정하세요. 공개 주소는 Workers Builds의 실행 결과에 표시됩니다. 계정의 workers.dev 서브도메인이 활성화되어 있어야 합니다.
+
+`bash deploy.sh --dry-run`은 파일 패키징만 확인하며 운영 리소스를 변경하지 않습니다.
