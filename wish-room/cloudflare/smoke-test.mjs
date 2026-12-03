@@ -35,6 +35,11 @@ try{
  const command=(session,data,status)=>post(path+'/command',data,session.cookie,status);
  assert.equal(a.snapshot.title,'친구와 함께 🙏');
  assert.equal(a.snapshot.owner,true);assert.equal(b.snapshot.owner,false);
+ assert.equal(a.snapshot.theme,'paper');
+ await command(b,{type:'theme',theme:'night'},403);
+ await command(a,{type:'theme',theme:'invalid'},400);
+ await command(a,{type:'theme',theme:'night'});
+ for(const guest of [a,b]) assert.deepEqual(await guest.next(),{type:'theme',theme:'night'});
  await command(a,{type:'join'});await command(b,{type:'join'});
  assert.equal((await a.next()).type,'hello');
  const bJoined=await a.next();assert.equal(bJoined.id,b.snapshot.self);
@@ -59,6 +64,7 @@ try{
  await command(b,{type:'join'},403);
  const reopened=await connect(path,b.cookie);
  assert.equal(reopened.snapshot.scores.thumb,1);
+ assert.equal(reopened.snapshot.theme,'night');
  assert.equal(reopened.snapshot.stars,0);
  assert.equal(await command(a,{type:'leave'}).then(r=>r.value.ok),true);
  const empty=await connect(path,a.cookie);
@@ -76,6 +82,7 @@ try{
  assert(Date.now()-joinedAt>=4700);
  assert.equal(earned.stars,1);
  assert.equal(otherPipe.snapshot.scores.thumb,0);
+ assert.equal(otherPipe.snapshot.theme,'paper');
  await command(a,{type:'close'});
  assert.equal((await connect(path,b.cookie)).snapshot.closed,true);
  await command(b,{type:'join'},410);
