@@ -94,6 +94,15 @@ header h1{overflow-wrap:anywhere}
 .theme-options button[aria-pressed=true]{background:#efd1b4}
 .theme-swatch{display:block;height:44px;border-radius:8px;background:repeating-linear-gradient(#e5e7d4 0 11px,#cbd0b8 11px 12px,#e5e7d4 12px 14px)}
 .theme-error{font-size:13px;color:#872f25}
+.nickname-shortcut{max-width:145px;overflow:hidden;text-overflow:ellipsis}
+.chat-history{padding:8px!important}
+.chat-list{max-height:46vh;overflow:auto;margin:8px 0;padding:0;list-style:none}
+.chat-list li{padding:8px 0;border-bottom:1px solid #ded8c7;overflow-wrap:anywhere}
+.chat-list strong{font-size:12px;margin-right:8px}
+.chat-list time{color:#686153;font-size:11px}
+.chat-list p{margin:3px 0 0}
+.chat-failure{margin:0 12px 8px;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#792f22;font-size:12px}
+.chat-failure button{padding:5px 8px;white-space:nowrap}
 </style>
 <main class="home" hidden>
 <small>✦ 소원방</small>
@@ -117,7 +126,7 @@ header h1{overflow-wrap:anywhere}
 
 </dialog>
 <main class="room" hidden>
-<header><div><a class="room-home">← 소원방</a><h1 class="wish-title"></h1></div><div class="room-state"><span class="count">0명 접속</span><button class="members" type="button">참가자</button><button class="decorate" type="button" hidden>꾸미기</button><button class="invite" type="button">초대</button><button class="leave" hidden>나가기 ↗</button></div></header>
+<header><div><a class="room-home">← 소원방</a><h1 class="wish-title"></h1></div><div class="room-state"><span class="count">0명 접속</span><button class="members" type="button">참가자</button><button class="decorate" type="button" hidden>꾸미기</button><button class="invite" type="button">초대</button><button class="nickname-shortcut" type="button" hidden>닉네임</button><button class="leave" hidden>나가기 ↗</button></div></header>
 <aside class="bulletin" aria-label="소원방 속보">
 <span class="bulletin-label">● 속보</span>
 <div class="bulletin-window" tabindex="0" aria-label="흐르는 방 정보">
@@ -136,17 +145,22 @@ header h1{overflow-wrap:anywhere}
 <button data-action="thumb" aria-pressed="false"><span aria-hidden="true">👍</span>따봉</button>
 <button data-action="dab" aria-pressed="false"><span aria-hidden="true">↗</span>댑</button>
 </div>
+<div class="chat-failure" hidden><span role="status"></span><button type="button">다시 보내기</button></div>
 <form class="chat" hidden autocomplete="off">
+<button class="chat-history" type="button">기록</button>
 <input aria-label="방 채팅 메시지" placeholder="한마디 남기기" maxlength="48" enterkeyhint="send" required>
 <button type="submit">보내기</button>
 </form>
 </main>
 <dialog class="member-sheet">
 <h2>참가자</h2>
-<form class="nickname-form"><label>내 닉네임<input name="nickname" maxlength="16" required></label><div class="sheet-actions"><button>닉네임 저장</button></div></form>
 <ul class="member-list"></ul>
 <div class="sheet-actions"><button class="close-members" type="button">닫기</button><button class="close-room" type="button" hidden>방 닫기</button></div>
 </dialog>
+<dialog class="nickname-sheet">
+<form class="nickname-form"><h2>닉네임 바꾸기</h2><label>내 닉네임<input name="nickname" maxlength="16" required></label><p class="nickname-error" role="status" hidden></p><div class="sheet-actions"><button>저장</button><button class="close-nickname" type="button">닫기</button></div></form>
+</dialog>
+<dialog class="chat-sheet"><h2>채팅 기록</h2><p class="chat-log-status" role="status"></p><ol class="chat-list"></ol><div class="sheet-actions"><button class="close-chat-log" type="button">닫기</button></div></dialog>
 <dialog class="theme-sheet">
 <h2>방 꾸미기</h2>
 <div class="theme-options"></div>
@@ -325,6 +339,9 @@ function finishTransition(entering,ms){
   power.hidden=!entering;
   updatePower(ms);
   chat.hidden=!entering;
+  nicknameShortcut.hidden=!entering;
+  if(entering) updateNickname();
+  else clearChat();
   moveTip.hidden=!entering;
   canvas.tabIndex=entering?0:-1;
   canvas.parentElement.classList.toggle('in-room',entering);
@@ -479,7 +496,8 @@ function sizeAt(age){
 }
 function updatePower(ms){
   const active=ms-(boosts.get(mine)??-Infinity)<boostDuration;
-  const text='보유 별 '+wallet.stars+'개'+(active?' · 거대화 중':'');
+  const text=active?'거대화 중':'';
+  grow.textContent='★ '+wallet.stars+' · 효과';
   if(powerStatus.textContent!==text) powerStatus.textContent=text;
   grow.disabled=presence!=='inside';
 }
@@ -758,6 +776,91 @@ function rank(){
 const buttons=[...document.querySelectorAll('[data-action]')];
 const chat=document.querySelector('.chat');
 const chatInput=chat.querySelector('input');
+const chatSend=chat.querySelector('[type=submit]');
+const chatSheet=document.querySelector('.chat-sheet');
+const chatList=document.querySelector('.chat-list');
+const chatStatus=document.querySelector('.chat-log-status');
+const chatFailure=document.querySelector('.chat-failure');
+const chatError=chatFailure.querySelector('span');
+const retryChat=chatFailure.querySelector('button');
+const chatRows=new Map();
+let failedChat=null;
+let sendingChat=false;
+let chatGeneration=0;
+const tabId=eventId();
+function clearChat(){
+  chatGeneration++;
+  chatRows.clear();
+  chatList.replaceChildren();
+  chatSheet.close();
+  nicknameSheet.close();
+  failedChat=null;
+  sendingChat=false;
+  chatSend.disabled=false;
+  chatFailure.hidden=true;
+}
+function recordChat(entry){
+  chatRows.set(entry.seq,entry);
+  if(chatRows.size>50) chatRows.delete(Math.min(...chatRows.keys()));
+}
+function renderChat(){
+  chatList.replaceChildren();
+  for(const entry of [...chatRows.values()].sort((a,b)=>a.seq-b.seq)){
+    if(muted.has(entry.id)) continue;
+    const row=document.createElement('li');
+    const sender=document.createElement('strong');
+    sender.textContent=entry.nickname;
+    const time=document.createElement('time');
+    time.textContent=new Date(entry.created).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
+    const text=document.createElement('p');
+    text.textContent=entry.message;
+    row.append(sender,time,text);
+    chatList.append(row);
+  }
+  chatStatus.textContent=chatList.children.length?'':'표시할 채팅이 없어요.';
+  chatList.scrollTop=chatList.scrollHeight;
+}
+document.querySelector('.chat-history').addEventListener('click',async()=>{
+  if(presence!=='inside') return;
+  const generation=chatGeneration;
+  chatStatus.textContent='채팅을 불러오는 중…';
+  chatSheet.showModal();
+  try{
+    const {messages}=await command({type:'history'});
+    if(generation!==chatGeneration) return;
+    for(const entry of messages) recordChat(entry);
+    renderChat();
+  }catch(error){if(generation===chatGeneration) chatStatus.textContent=error.message;}
+});
+document.querySelector('.close-chat-log').addEventListener('click',()=>chatSheet.close());
+async function sendChat(data){
+  if(presence!=='inside'||sendingChat) return;
+  const generation=chatGeneration;
+  sendingChat=true;
+  chatSend.disabled=true;
+  retryChat.disabled=true;
+  chatFailure.hidden=true;
+  speak(mine,data.message);
+  try{
+    const {entry}=await command(data);
+    if(generation!==chatGeneration) return;
+    recordChat(entry);
+    if(chatSheet.open) renderChat();
+    failedChat=null;
+  }catch(error){
+    if(generation!==chatGeneration) return;
+    failedChat=data;
+    chatError.textContent='전송 실패 · '+data.message;
+    chatFailure.hidden=false;
+  }finally{
+    if(generation===chatGeneration){
+      sendingChat=false;
+      chatSend.disabled=false;
+      retryChat.disabled=false;
+    }
+  }
+}
+retryChat.addEventListener('click',()=>{if(failedChat) void sendChat(failedChat);});
 const speechLayer=document.querySelector('.speech-layer');
 const bubbles=new Map();
 const peers=new Map();
@@ -774,6 +877,16 @@ const memberList=document.querySelector('.member-list');
 const closeRoom=document.querySelector('.close-room');
 const nicknameForm=document.querySelector('.nickname-form');
 const nicknameInput=nicknameForm.querySelector('input');
+const nicknameSheet=document.querySelector('.nickname-sheet');
+const nicknameShortcut=document.querySelector('.nickname-shortcut');
+const nicknameError=document.querySelector('.nickname-error');
+function updateNickname(){nicknameShortcut.textContent=mine[4]||'닉네임';}
+nicknameShortcut.addEventListener('click',()=>{
+  nicknameInput.value=mine[4]||'';
+  nicknameError.hidden=true;
+  nicknameSheet.showModal();
+});
+document.querySelector('.close-nickname').addEventListener('click',()=>nicknameSheet.close());
 const muted=new Set();
 const themeNames={paper:'메모지',grass:'잔디마당',sunset:'노을 모래밭',night:'별밤 광장'};
 const themeSheet=document.querySelector('.theme-sheet');
@@ -834,7 +947,7 @@ function eventId(){
 }
 function command(data){
   if(!ready||!roomId) return Promise.reject(new Error('연결이 복구되면 다시 시도해 주세요.'));
-  return request('/api/rooms/'+encodeURIComponent(roomId)+'/command',data);
+  return request('/api/rooms/'+encodeURIComponent(roomId)+'/command',{...data,tab:tabId});
 }
 function report(error){showNotice(error.message||'잠시 후 다시 시도해 주세요.');}
 function updateConnection(){
@@ -848,7 +961,6 @@ let blockTimer;
 function renderMembers(){
   memberList.replaceChildren();
   closeRoom.hidden=!isOwner;
-  nicknameForm.hidden=presence!=='inside';
   for(const [id,player] of peers){
     const row=document.createElement('li');
     const label=document.createElement('span');
@@ -876,7 +988,6 @@ function renderMembers(){
   }
 }
 document.querySelector('.members').addEventListener('click',()=>{
-  nicknameInput.value=mine[4]||'';
   renderMembers();
   memberSheet.showModal();
 });
@@ -888,8 +999,8 @@ nicknameForm.addEventListener('submit',async event=>{
   event.preventDefault();
   try{
     await command({type:'nickname',message:nicknameInput.value});
-    memberSheet.close();
-  }catch(error){report(error);}
+    nicknameSheet.close();
+  }catch(error){nicknameError.textContent=error.message;nicknameError.hidden=false;}
 });
 function updateCount(){
   const live=peers.size+Number(presence==='inside');
@@ -943,6 +1054,14 @@ function forgetPeer(id){
   peers.delete(id);
 }
 function receiveRoomMessage(data){
+  if(data.type==='chat'){
+    if(presence!=='inside') return;
+    recordChat(data);
+    const player=peers.get(data.id);
+    if(player&&!muted.has(data.id)) speak(player,data.message);
+    if(chatSheet.open) renderChat();
+    return;
+  }
   if(data.type==='theme'){applyTheme(data.theme);return;}
   if(data.type==='wallet'){
     wallet.stars=data.stars;
@@ -997,24 +1116,21 @@ function receiveRoomMessage(data){
   }
   if(data.id===selfId){
     mine[4]=data.nickname;
+    updateNickname();
     syncEffect(mine,data.effect);
     return;
   }
   const player=updatePeer(data);
   if(data.type==='tap') demoEffects.set(player,performance.now());
-  if(data.type==='chat'&&!muted.has(data.id)) speak(player,data.message);
   updateCount();
   if(memberSheet.open&&(data.type==='hello'||data.type==='nickname')) renderMembers();
 }
-chat.addEventListener('submit',async event=>{
+chat.addEventListener('submit',event=>{
   event.preventDefault();
   const message=chatInput.value.trim();
-  if(presence!=='inside'||!message) return;
-  try{
-    await command({type:'chat',message});
-    speak(mine,message);
-    if(chatInput.value.trim()===message) chatInput.value='';
-  }catch(error){report(error);}
+  if(presence!=='inside'||!message||sendingChat) return;
+  chatInput.value='';
+  void sendChat({type:'chat',message,event:eventId()});
 });
 enter.addEventListener('click',async()=>{
   if(joining||presence!=='outside') return;
@@ -1089,7 +1205,7 @@ function setRoom(id,title){
     updateCount();
     rank();
     updateConnection();
-    const stream=new EventSource('/api/rooms/'+encodeURIComponent(id)+'/events');
+    const stream=new EventSource('/api/rooms/'+encodeURIComponent(id)+'/events?tab='+encodeURIComponent(tabId));
     channel=stream;
     stream.onmessage=event=>{if(channel===stream) receiveRoomMessage(JSON.parse(event.data));};
     stream.onerror=()=>{

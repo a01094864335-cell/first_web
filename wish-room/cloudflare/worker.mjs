@@ -71,7 +71,7 @@ export default {
         response=json({id},201);
       }else{
         const room=env.ROOMS.getByName(route[1]);
-        response=await room.fetch('https://room.internal/'+route[2]+'/'+route[1],{
+        response=await room.fetch('https://room.internal/'+route[2]+'/'+route[1]+url.search,{
           method:request.method,
           headers:{'x-wish-visitor':visitor.id},
           body:data?JSON.stringify(data):undefined
@@ -146,8 +146,8 @@ export class WishRoom extends DurableObject {
     }
   }
 
-  connect(room,visitor,blockedUntil){
-    const stream={id:visitor.player};
+  connect(room,visitor,blockedUntil,tab){
+    const stream={id:visitor.player,tab};
     const player=this.players.get(stream.id);
     if(player&&player.disconnect){
       clearTimeout(player.disconnect);
@@ -180,7 +180,7 @@ export class WishRoom extends DurableObject {
     const who=visitor.player;
     const now=Date.now();
     const restriction=()=>db.prepare('SELECT until FROM kicks WHERE room=? AND player=?').bind(id,who).first('until');
-    if(request.method==='GET') return this.connect(room,visitor,(await restriction())??0);
+    if(request.method==='GET') return this.connect(room,visitor,(await restriction())??0,new URL(request.url).searchParams.get('tab'));
     if(room.closed) reject(410,'방장이 닫은 소원방이에요.');
     const data=await request.json();
     if(data.type==='theme'){
@@ -212,19 +212,21 @@ export class WishRoom extends DurableObject {
     let player=this.players.get(who);
     if(data.type==='join'){
       if((await restriction())>now) reject(403,'잠시 후 다시 입장할 수 있어요.');
-      if(![...this.streams].some(stream=>stream.id===who)) reject(409,'실시간 연결 후 다시 입장해 주세요.');
+      if(!uuid.test(data.tab??'')||![...this.streams].some(stream=>stream.id===who&&stream.tab===data.tab)) reject(409,'실시간 연결 후 다시 입장해 주세요.');
       if(!player){
         if(this.players.size>=seats.length) reject(409,'방이 가득 찼어요. 자리가 나면 다시 입장해 주세요.');
         const occupied=new Set([...this.players.values()].map(member=>member.seat));
         const seat=seats.findIndex((_,index)=>!occupied.has(index));
-        player={id:who,action:'idle',position:seats[seat],shirt:colors[seat%colors.length],seat,nickname:visitor.nickname};
+        player={id:who,action:'idle',position:seats[seat],shirt:colors[seat%colors.length],seat,nickname:visitor.nickname,chatTabs:new Set()};
         this.players.set(who,player);
         this.startStarClock(player,visitor);
         this.send({type:'hello',...this.publicPlayer(player)});
       }
+      player.chatTabs.add(data.tab);
       return json({player:this.publicPlayer(player),stars:visitor.stars});
     }
     if(!player) reject(403,'먼저 소원방에 입장해 주세요.');
+    if(['chat','history'].includes(data.type)&&!player.chatTabs.has(data.tab)) reject(403,'먼저 소원방에 입장해 주세요.');
     let tally,stars;
     if(data.type==='move'){
       if(!Array.isArray(data.position)||data.position.length!==2||!data.position.every(Number.isFinite)) reject(400,'이동 위치가 올바르지 않아요.');
@@ -240,11 +242,22 @@ export class WishRoom extends DurableObject {
       if(!insert.meta.changes) return json({ok:true,stars});
       tally=scores(updated.results[0]);
       player.action=data.action;
+    }else if(data.type==='history'){
+      const {results}=await db.prepare('SELECT seq,player AS id,nickname,message,created FROM room_chat WHERE room=? ORDER BY seq DESC LIMIT 50').bind(id).all();
+      return json({messages:results.reverse()});
     }else if(data.type==='chat'){
-      data.message=clean(data.message,48);
-      if(!data.message) reject(400,'메시지를 입력해 주세요.');
-      if(now-(player.lastChat??0)<700) reject(429,'잠깐만요. 메시지를 너무 빠르게 보내고 있어요.');
+      const message=clean(data.message,48);
+      if(!message||typeof data.event!=='string'||!uuid.test(data.event)) reject(400,'메시지를 확인해 주세요.');
+      const find=db.prepare('SELECT seq,player AS id,nickname,message,created FROM room_chat WHERE room=? AND player=? AND event=?').bind(id,who,data.event);
+      const existing=await find.first();
+      if(existing) return json({entry:existing});
+      if(now-(player.lastChat??0)<350) reject(429,'잠깐만요. 메시지를 너무 빠르게 보내고 있어요.');
+      await db.prepare('INSERT INTO room_chat(room,player,event,nickname,message,created) VALUES(?,?,?,?,?,?)')
+        .bind(id,who,data.event,player.nickname,message,now).run();
       player.lastChat=now;
+      const entry=await find.first();
+      for(const stream of this.streams) if(this.players.get(stream.id)?.chatTabs.has(stream.tab)) this.emit(stream,{type:'chat',...entry});
+      return json({entry});
     }else if(data.type==='nickname'){
       const nickname=clean(data.message,16);
       if(!nickname) reject(400,'닉네임을 입력해 주세요.');
