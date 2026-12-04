@@ -18,6 +18,18 @@ db.exec(`
 if(!db.prepare('PRAGMA table_info(rooms)').all().some(column=>column.name==='theme')){
   db.exec("ALTER TABLE rooms ADD COLUMN theme TEXT NOT NULL DEFAULT 'paper'");
 }
+db.exec(`CREATE TABLE IF NOT EXISTS room_chat (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  room TEXT NOT NULL REFERENCES rooms(id),
+  player TEXT NOT NULL,
+  event TEXT NOT NULL,
+  nickname TEXT NOT NULL,
+  message TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  UNIQUE(room,player,event)
+);
+CREATE INDEX IF NOT EXISTS room_chat_recent ON room_chat(room,seq DESC);
+`);
 const page=readFileSync(new URL('./index.html',import.meta.url));
 const activeRooms=new Map();
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
@@ -127,7 +139,7 @@ const server=createServer(async(req,res)=>{
     if(req.method==='GET'&&route[2]==='events'){
       const live=runtime(id);
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no'});
-      const stream={res,id:visitor.player};
+      const stream={res,id:visitor.player,tab:url.searchParams.get('tab')};
       live.streams.add(stream);
       const player=live.players.get(visitor.player);
       if(player&&player.disconnect){
@@ -187,18 +199,20 @@ const server=createServer(async(req,res)=>{
     let player=live.players.get(playerId);
     if(data.type==='join'){
       if(kickUntil(id,playerId)>now) fail(403,'잠시 후 다시 입장할 수 있어요.');
-      if(![...live.streams].some(stream=>stream.id===playerId)) fail(409,'실시간 연결 후 다시 입장해 주세요.');
+      if(!uuid.test(data.tab??'')||![...live.streams].some(stream=>stream.id===playerId&&stream.tab===data.tab)) fail(409,'실시간 연결 후 다시 입장해 주세요.');
       if(!player){
         if(live.players.size>=seats.length) fail(409,'방이 가득 찼어요. 자리가 나면 다시 입장해 주세요.');
         const seat=seats.findIndex((_,index)=>![...live.players.values()].some(p=>p.seat===index));
-        player={id:playerId,action:'idle',position:seats[seat],shirt:colors[seat%colors.length],seat,nickname:visitor.nickname};
+        player={id:playerId,action:'idle',position:seats[seat],shirt:colors[seat%colors.length],seat,nickname:visitor.nickname,chatTabs:new Set()};
         live.players.set(playerId,player);
         startStarClock(player,visitor);
         broadcast(live,{type:'hello',...publicPlayer(player)});
       }
+      player.chatTabs.add(data.tab);
       return json(res,200,{player:publicPlayer(player),stars:wallet(visitor)});
     }
     if(!player) fail(403,'먼저 소원방에 입장해 주세요.');
+    if(['chat','history'].includes(data.type)&&!player.chatTabs.has(data.tab)) fail(403,'먼저 소원방에 입장해 주세요.');
     let response={ok:true};
     if(data.type==='move'){
       if(!Array.isArray(data.position)||data.position.length!==2||!data.position.every(Number.isFinite)) fail(400,'이동 위치가 올바르지 않아요.');
@@ -217,11 +231,21 @@ const server=createServer(async(req,res)=>{
       }catch(error){db.exec('ROLLBACK');throw error;}
       player.action=data.action;
       response.stars=notifyWallet(visitor);
+    }else if(data.type==='history'){
+      const messages=db.prepare('SELECT seq,player AS id,nickname,message,created FROM room_chat WHERE room=? ORDER BY seq DESC LIMIT 50').all(id);
+      return json(res,200,{messages:messages.reverse()});
     }else if(data.type==='chat'){
-      data.message=cleanText(data.message,48);
-      if(!data.message) fail(400,'메시지를 입력해 주세요.');
-      if(now-(player.lastChat??0)<700) fail(429,'잠깐만요. 메시지를 너무 빠르게 보내고 있어요.');
+      const message=cleanText(data.message,48);
+      if(!message||typeof data.event!=='string'||!uuid.test(data.event)) fail(400,'메시지를 확인해 주세요.');
+      const find=db.prepare('SELECT seq,player AS id,nickname,message,created FROM room_chat WHERE room=? AND player=? AND event=?');
+      const existing=find.get(id,playerId,data.event);
+      if(existing) return json(res,200,{entry:existing});
+      if(now-(player.lastChat??0)<350) fail(429,'잠깐만요. 메시지를 너무 빠르게 보내고 있어요.');
+      db.prepare('INSERT INTO room_chat(room,player,event,nickname,message,created) VALUES(?,?,?,?,?,?)').run(id,playerId,data.event,player.nickname,message,now);
       player.lastChat=now;
+      const entry=find.get(id,playerId,data.event);
+      for(const stream of live.streams) if(live.players.get(stream.id)?.chatTabs.has(stream.tab)) emit(stream.res,{type:'chat',...entry});
+      return json(res,200,{entry});
     }else if(data.type==='nickname'){
       const nickname=cleanText(data.message,16);
       if(!nickname) fail(400,'닉네임을 입력해 주세요.');
