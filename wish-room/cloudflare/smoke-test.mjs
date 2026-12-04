@@ -15,7 +15,8 @@ const streams=[];
 async function connect(path,cookie){
   const controller=new AbortController();
   streams.push(controller);
-  const res=await fetch(origin+path+'/events',{headers:cookie?{cookie}:{},signal:controller.signal});
+  const tab=crypto.randomUUID();
+  const res=await fetch(origin+path+'/events?tab='+tab,{headers:cookie?{cookie}:{},signal:controller.signal});
   assert.equal(res.status,200);
   const reader=res.body.getReader(), decoder=new TextDecoder();
   let buffer='';
@@ -25,14 +26,14 @@ async function connect(path,cookie){
     const line=buffer.slice(0,end);buffer=buffer.slice(end+2);
     return line.startsWith('data: ')?JSON.parse(line.slice(6)):next();
   };
-  return {snapshot:await next(),next,cookie:cookie||res.headers.get('set-cookie').split(';')[0],controller};
+  return {snapshot:await next(),next,tab,cookie:cookie||res.headers.get('set-cookie').split(';')[0],controller};
 }
 const a=await connect(path,make.cookie);
 const b=await connect(path);
 const other=(await post('/api/rooms',{title:'두 번째 방'},a.cookie,201)).value.id;
 const otherPipe=await connect('/api/rooms/'+other,a.cookie);
 try{
- const command=(session,data,status)=>post(path+'/command',data,session.cookie,status);
+ const command=(session,data,status)=>post(path+'/command',{...data,tab:session.tab},session.cookie,status);
  assert.equal(a.snapshot.title,'친구와 함께 🙏');
  assert.equal(a.snapshot.owner,true);assert.equal(b.snapshot.owner,false);
  assert.equal(a.snapshot.theme,'paper');
@@ -52,11 +53,17 @@ try{
  const tap=await a.next();assert.deepEqual(tap.scores,{pray:0,bow:0,thumb:1,dab:0});
  assert.equal((await command(b,{type:'effect',message:'rocket'})).value.stars,0);
  assert.equal((await a.next()).effect.id,'rocket');
- await command(b,{type:'chat',message:'같이 빌자!'});
+ const preview=await connect(path,b.cookie);
+ await command(preview,{type:'history'},403);
+ const message={type:'chat',message:'같이 빌자!',event:crypto.randomUUID()};
+ const sent=await command(b,message);
  assert.equal((await a.next()).message,'같이 빌자!');
- await command(b,{type:'chat',message:'연타'},429);
+ assert.equal((await command(b,message)).value.entry.seq,sent.value.entry.seq);
+ await command(b,{type:'chat',message:'연타',event:crypto.randomUUID()},429);
+ assert.equal((await command(a,{type:'history'})).value.messages.length,1);
  await command(b,{type:'nickname',message:'소원 친구'});
  assert.equal((await a.next()).nickname,'소원 친구');
+ assert.equal((await preview.next()).type,'nickname');
  await command(b,{type:'kick',target:a.snapshot.self},403);
  await command(a,{type:'kick',target:b.snapshot.self});
  let kicked;for(let i=0;i<12;i++){const data=await b.next();if(data.type==='kicked'){kicked=data;break;}}
@@ -70,9 +77,13 @@ try{
  const empty=await connect(path,a.cookie);
  assert.equal(empty.snapshot.players.length,0);
  assert.equal(empty.snapshot.scores.thumb,1);
+ await command(empty,{type:'history'},403);
+ await command(empty,{type:'join'});
+ assert.equal((await command(empty,{type:'history'})).value.messages[0].message,'같이 빌자!');
+ await command(empty,{type:'leave'});
  const otherFromB=await connect('/api/rooms/'+other,b.cookie);
  assert.equal(otherFromB.snapshot.stars,0);
- await post('/api/rooms/'+other+'/command',{type:'join'},otherFromB.cookie);
+ await post('/api/rooms/'+other+'/command',{type:'join',tab:otherFromB.tab},otherFromB.cookie);
  const joinedAt=Date.now();
  let earned;
  while(!earned){
