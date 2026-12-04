@@ -1,5 +1,5 @@
 import {DurableObject} from 'cloudflare:workers';
-import {actions,effects,themes} from '../app/rules.mjs';
+import {actions,effects,themes,centerpieces,publicRoomsQuery} from '../app/rules.mjs';
 
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
 const colors=['#ab9ae4','#e99185','#a9cde0','#f2c95e','#a4c180'];
@@ -53,6 +53,10 @@ export default {
         await env.DB.prepare('SELECT id FROM rooms LIMIT 1').first();
         return json({ok:true});
       }
+      if(request.method==='GET'&&url.pathname==='/api/rooms'){
+        const {results}=await env.DB.prepare(publicRoomsQuery).all();
+        return json({rooms:results});
+      }
       const route=url.pathname.match(/^\/api\/rooms(?:\/([a-f0-9-]{36})\/(events|command))?$/);
       if(!route||(route[1]&&!uuid.test(route[1]))) reject(404,'페이지를 찾을 수 없어요.');
       const create=!route[1]&&request.method==='POST';
@@ -67,7 +71,7 @@ export default {
         const title=clean(data.title,36);
         if(!title) reject(400,'소원 제목을 입력해 주세요.');
         const id=crypto.randomUUID();
-        await env.DB.prepare('INSERT INTO rooms(id,title,owner) VALUES(?,?,?)').bind(id,title,visitor.id).run();
+        await env.DB.prepare('INSERT INTO rooms(id,title,owner,listed) VALUES(?,?,?,?)').bind(id,title,visitor.id,data.listed===true?1:0).run();
         response=json({id},201);
       }else{
         const room=env.ROOMS.getByName(route[1]);
@@ -158,7 +162,7 @@ export class WishRoom extends DurableObject {
       start:controller=>{
         stream.controller=controller;
         this.streams.add(stream);
-        this.emit(stream,{type:'snapshot',self:stream.id,title:room.title,theme:room.theme,owner:room.owner===visitor.id,
+        this.emit(stream,{type:'snapshot',self:stream.id,title:room.title,theme:room.theme,centerpiece:room.centerpiece,owner:room.owner===visitor.id,
           closed:!!room.closed,blockedUntil,stars:visitor.stars,scores:scores(room),
           players:[...this.players.values()].map(member=>this.publicPlayer(member))});
         stream.heartbeat=setInterval(()=>{
@@ -183,6 +187,13 @@ export class WishRoom extends DurableObject {
     if(request.method==='GET') return this.connect(room,visitor,(await restriction())??0,new URL(request.url).searchParams.get('tab'));
     if(room.closed) reject(410,'방장이 닫은 소원방이에요.');
     const data=await request.json();
+    if(data.type==='centerpiece'){
+      if(room.owner!==visitor.id) reject(403,'방장만 소원 대상을 바꿀 수 있어요.');
+      if(!centerpieces.includes(data.centerpiece)) reject(400,'소원 대상을 확인해 주세요.');
+      await db.prepare('UPDATE rooms SET centerpiece=? WHERE id=?').bind(data.centerpiece,id).run();
+      this.send({type:'centerpiece',centerpiece:data.centerpiece});
+      return json({centerpiece:data.centerpiece});
+    }
     if(data.type==='theme'){
       if(room.owner!==visitor.id) reject(403,'방장만 배경을 바꿀 수 있어요.');
       if(!themes.includes(data.theme)) reject(400,'배경을 확인해 주세요.');
@@ -256,7 +267,10 @@ export class WishRoom extends DurableObject {
         .bind(id,who,data.event,player.nickname,message,now).run();
       player.lastChat=now;
       const entry=await find.first();
-      for(const stream of this.streams) if(this.players.get(stream.id)?.chatTabs.has(stream.tab)) this.emit(stream,{type:'chat',...entry});
+      for(const stream of this.streams){
+        this.emit(stream,this.players.get(stream.id)?.chatTabs.has(stream.tab)
+          ?{type:'chat',...entry}:{type:'chat-hint',id:who});
+      }
       return json({entry});
     }else if(data.type==='nickname'){
       const nickname=clean(data.message,16);
