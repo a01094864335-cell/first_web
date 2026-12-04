@@ -103,18 +103,44 @@ header h1{overflow-wrap:anywhere}
 .chat-list p{margin:3px 0 0}
 .chat-failure{margin:0 12px 8px;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#792f22;font-size:12px}
 .chat-failure button{padding:5px 8px;white-space:nowrap}
+.home{justify-content:flex-start;gap:18px;padding:18px 16px}
+.home-top{display:flex;align-items:center;justify-content:space-between}
+.home .create{font-size:13px;padding:6px 10px;background:#fffaf0}
+.home h1{text-align:center;margin:18px 0 0}
+.home-art{display:block;width:100%;height:auto;margin:auto 0}
+.home .browse{margin-top:auto;padding:14px;background:#963e32;color:#fffaf1;font-size:19px}
+.room-tabs{display:flex;gap:8px}
+.room-tabs button{flex:1;padding:8px}
+.room-directory{min-height:46svh}
+.directory-list{list-style:none;margin:10px 0;padding:0;max-height:50svh;overflow:auto}
+.directory-list button{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;padding:10px}
+.directory-list li+li{margin-top:6px}
+.directory-list small{white-space:nowrap}
+.create-form .list-on-rank{display:flex;align-items:center;font-size:13px;margin-top:10px}
+.list-on-rank input{width:auto}
+.gate small{display:block;text-align:center;margin:8px 0}
+.theme-sheet h3{font-size:14px;margin:12px 0 7px}
+.centerpiece-options{display:flex;flex-wrap:wrap;gap:6px}
+.centerpiece-options button{padding:6px 9px;font-size:12px}
 </style>
 <main class="home" hidden>
-<small>✦ 소원방</small>
-<h1>소원 하나,<br>같이 빌어요</h1>
-<p>친구를 불러서 기도하고, 절하고, 같이 댑해요.</p>
-<button class="create" type="button">소원방 만들기</button>
-<p class="home-error" role="status"></p>
+<div class="home-top"><strong>소원방</strong><button class="create" type="button">+ 방 만들기</button></div>
+<h1>모여서 소원 빌기</h1>
+<canvas class="home-art" width="420" height="300" aria-hidden="true"></canvas>
+<button class="browse" type="button">소원방 입장</button>
 </main>
+<dialog class="room-directory">
+<h2>소원방 찾기</h2>
+<div class="room-tabs"><button data-directory="recent" type="button">최근 방문</button><button data-directory="rank" type="button">방 랭킹</button></div>
+<p class="directory-status" role="status"></p>
+<ul class="directory-list"></ul>
+<div class="sheet-actions"><button class="close-directory" type="button">닫기</button></div>
+</dialog>
 <dialog class="create-sheet">
 <form class="create-form">
 <h2>소원방 만들기</h2>
 <label>소원 제목<input name="wish" maxlength="36" placeholder="예: 이번 주 로또 1등" required></label>
+<label class="list-on-rank"><input name="listed" type="checkbox">방 랭킹에 공개</label>
 <div class="sheet-actions"><button>방 만들기</button><button type="button" class="close-create">닫기</button></div>
 </form>
 </dialog>
@@ -137,7 +163,7 @@ header h1{overflow-wrap:anywhere}
 <section class="world" aria-label="옷 색이 다른 둥근 캐릭터들이 같은 광장에서 소원 액션을 하는 모습">
 <canvas tabindex="-1" aria-label="광장. 바닥을 누르거나 방향키로 이동"></canvas><div class="move-tip" hidden>바닥을 눌러 이동</div><div class="speech-layer" role="log" aria-label="방 채팅 말풍선" aria-live="polite"></div><div class="rank" id="ranking"></div><div class="notice" role="status" hidden></div>
 </section>
-<p class="connection" role="status" hidden></p><div class="gate"><button class="enter">소원방 입장 ↓</button></div>
+<p class="connection" role="status" hidden></p><div class="gate"><button class="enter">이 방에 입장 ↓</button><small>입장하면 대화에 참여할 수 있어요</small></div>
 <div class="power" hidden><small class="power-status" role="status"></small><button class="grow" type="button">★ 별 효과</button></div>
 <div class="controls" aria-label="내 캐릭터 액션" hidden>
 <button data-action="pray" aria-pressed="false"><span aria-hidden="true">🙏</span>기도</button>
@@ -163,7 +189,8 @@ header h1{overflow-wrap:anywhere}
 <dialog class="chat-sheet"><h2>채팅 기록</h2><p class="chat-log-status" role="status"></p><ol class="chat-list"></ol><div class="sheet-actions"><button class="close-chat-log" type="button">닫기</button></div></dialog>
 <dialog class="theme-sheet">
 <h2>방 꾸미기</h2>
-<div class="theme-options"></div>
+<h3>배경</h3><div class="theme-options"></div>
+<h3>광장 중앙 소원 대상</h3><div class="centerpiece-options"></div>
 <p class="theme-error" role="status" hidden></p>
 <div class="sheet-actions"><button class="close-theme" type="button">닫기</button></div>
 </dialog>
@@ -206,7 +233,71 @@ homeLink.href=homeUrl.href;
 homeLink.addEventListener('click',event=>{
   event.preventDefault();
   navigateRoom(null);
+  if(cameFromDirectory) openDirectory(directoryView);
 });
+const directory=document.querySelector('.room-directory');
+const directoryList=document.querySelector('.directory-list');
+const directoryStatus=document.querySelector('.directory-status');
+const directoryTabs=[...document.querySelectorAll('[data-directory]')];
+let directoryView='recent';
+let directoryRequest=0;
+let directoryOffset=0;
+let cameFromDirectory=false;
+let visits=[];
+try{visits=JSON.parse(localStorage.getItem('wish-room-recent-v1'))??[];}catch{}
+if(!Array.isArray(visits)) visits=[];
+function rememberVisit(id,title){
+  visits=[{id,title},...visits.filter(room=>room.id!==id)].slice(0,25);
+  try{localStorage.setItem('wish-room-recent-v1',JSON.stringify(visits));}catch{}
+}
+async function loadDirectory(view,offset=0){
+  directoryView=view;
+  const generation=++directoryRequest;
+  directoryList.replaceChildren();
+  for(const button of directoryTabs) button.setAttribute('aria-pressed',String(button.dataset.directory===view));
+  let rooms=visits;
+  if(view==='rank'){
+    directoryStatus.textContent='방 랭킹을 불러오는 중…';
+    try{
+      const response=await fetch('/api/rooms');
+      if(!response.ok) throw new Error();
+      rooms=(await response.json()).rooms;
+    }catch{
+      if(generation===directoryRequest) directoryStatus.textContent='방 랭킹을 불러오지 못했어요.';
+      return;
+    }
+  }
+  if(generation!==directoryRequest) return;
+  directoryStatus.textContent=rooms.length?'':view==='recent'?'아직 방문한 방이 없어요.':'공개된 방이 아직 없어요.';
+  for(const room of rooms){
+    const row=document.createElement('li');
+    const button=document.createElement('button');
+    const title=document.createElement('span');
+    title.textContent=room.title;
+    button.append(title);
+    if(view==='rank'){
+      const total=document.createElement('small');
+      total.textContent=room.total.toLocaleString('ko-KR')+'점';
+      button.append(total);
+    }
+    button.addEventListener('click',()=>{
+      directoryOffset=directoryList.scrollTop;
+      cameFromDirectory=true;
+      directory.close();
+      navigateRoom(room.id,room.title);
+    });
+    row.append(button);
+    directoryList.append(row);
+  }
+  directoryList.scrollTop=offset;
+}
+function openDirectory(view,offset=directoryOffset){
+  if(!directory.open) directory.showModal();
+  void loadDirectory(view,offset);
+}
+document.querySelector('.browse').addEventListener('click',()=>openDirectory(visits.length?'recent':'rank',0));
+for(const button of directoryTabs) button.addEventListener('click',()=>void loadDirectory(button.dataset.directory));
+document.querySelector('.close-directory').addEventListener('click',()=>directory.close());
 const createSheet=document.querySelector('.create-sheet');
 const createForm=document.querySelector('.create-form');
 const wishInput=createForm.querySelector('input');
@@ -224,8 +315,9 @@ createForm.addEventListener('submit',async event=>{
   const submit=createForm.querySelector('button');
   submit.disabled=true;
   try{
-    const {id}=await request('/api/rooms',{title});
+    const {id}=await request('/api/rooms',{title,listed:createForm.elements.listed.checked});
     createSheet.close();
+    cameFromDirectory=false;
     navigateRoom(id,title);
   }catch(error){
     wishInput.setCustomValidity(error.message);
@@ -252,7 +344,7 @@ document.querySelector('.copy').addEventListener('click',async()=>{
   }
 });
 
-const canvas = document.querySelector('canvas');
+const canvas = document.querySelector('.world canvas');
 const ctx = canvas.getContext('2d');
 const ink = '#292820';
 const labels = {pray:'기도', bow:'절', thumb:'따봉', dab:'댑'};
@@ -697,8 +789,58 @@ function character(x,y,s,player,t,scale=1){
 }
 
 const demoEffects=new Map();
+const homeArt=document.querySelector('.home-art');
+const homeContext=homeArt.getContext('2d');
+let homePainted=false;
+function drawHome(){
+  if(homePainted||!atlas.complete||!atlas.naturalWidth) return;
+  homePainted=true;
+  const art=homeContext;
+  art.fillStyle='#ebe8d2';
+  art.beginPath();art.ellipse(210,163,188,107,0,0,Math.PI*2);art.fill();
+  art.strokeStyle='#aeb998';art.lineWidth=3;
+  for(const [x,y] of [[170,58],[128,39],[56,16]]){
+    art.beginPath();art.ellipse(210,172,x,y,0,0,Math.PI*2);art.stroke();
+  }
+  const people=[[83,140,13,'#a4c180'],[215,112,2,'#ab9ae4'],[327,150,15,'#e5bf67'],[111,231,15,'#a9cde0'],[302,230,7,'#e99185']];
+  for(const [x,y,frame,shirt] of people){
+    art.drawImage(tintedAtlas(shirt),frame%5*150,Math.floor(frame/5)*150,150,150,x-51,y-78,102,102);
+  }
+}
+function drawCenterpiece(w,h,s){
+  if(currentCenterpiece==='none') return;
+  ctx.save();
+  ctx.translate(w*.5,h*.49);
+  ctx.scale(s,s);
+  oval(0,9,43,15,'#b5b19bb0',false);
+  oval(0,5,39,13,'#f2dfad',false);
+  ctx.strokeStyle='#624431';
+  ctx.lineWidth=2;
+  if(currentCenterpiece==='tree'){
+    ctx.fillStyle='#815b3c';
+    ctx.fillRect(-5,-37,10,44);
+    for(const [x,y,r] of [[-16,-46,16],[0,-57,20],[16,-48,16],[-2,-40,19]]) oval(x,y,r,r*.82,'#dfb24d',false);
+  }else if(currentCenterpiece==='star'){
+    ctx.beginPath();
+    for(let i=0;i<10;i++){
+      const angle=i*Math.PI/5-Math.PI/2,r=i%2?15:33;
+      ctx.lineTo(Math.cos(angle)*r,-26+Math.sin(angle)*r);
+    }
+    ctx.closePath();ctx.fillStyle='#f5c95b';ctx.fill();ctx.stroke();
+  }else if(currentCenterpiece==='moon'){
+    ctx.beginPath();
+    ctx.arc(0,-27,29,.7,5.58);
+    ctx.quadraticCurveTo(-15,-27,22,-8);
+    ctx.closePath();ctx.fillStyle='#fae196';ctx.fill();ctx.stroke();
+  }else{
+    ctx.beginPath();ctx.roundRect(-29,-33,58,39,6);ctx.fillStyle='#cc8d66';ctx.fill();ctx.stroke();
+    ctx.beginPath();ctx.roundRect(-32,-38,64,12,4);ctx.fillStyle='#efbd86';ctx.fill();ctx.stroke();
+    ctx.fillStyle='#624431';ctx.fillRect(-10,-34,20,3);
+  }
+  ctx.restore();
+}
 function draw(ms){
-  if(!roomId){requestAnimationFrame(draw);return;}
+  if(!roomId){drawHome();requestAnimationFrame(draw);return;}
   const t=ms/1000;
   if(boosts.has(mine)) updatePower(ms);
   for(const [player,effect] of effects) if(ms-effect.start>=catalog[effect.id].ms) effects.delete(player);
@@ -723,6 +865,7 @@ function draw(ms){
     }
   }
   const s=Math.min(w/390,h/490,1.14);
+  drawCenterpiece(w,h,s);
   drawBoostEffects(ms,w,h,s);
   const crowd=[mine,...peers.values()].sort((a,b)=>a[1]-b[1]);
   for(const player of crowd){
@@ -894,6 +1037,31 @@ const decorate=document.querySelector('.decorate');
 const themeError=document.querySelector('.theme-error');
 const themeOptions=document.querySelector('.theme-options');
 let currentTheme='paper';
+const centerpieceNames={none:'없음',tree:'은행나무',star:'큰 별',moon:'달',box:'소원함'};
+const centerpieceOptions=document.querySelector('.centerpiece-options');
+let currentCenterpiece='none';
+function applyCenterpiece(id){
+  currentCenterpiece=Object.hasOwn(centerpieceNames,id)?id:'none';
+  for(const button of centerpieceOptions.children) button.setAttribute('aria-pressed',String(button.dataset.centerpiece===currentCenterpiece));
+}
+for(const [id,name] of Object.entries(centerpieceNames)){
+  const button=document.createElement('button');
+  button.type='button';
+  button.dataset.centerpiece=id;
+  button.textContent=name;
+  button.addEventListener('click',async()=>{
+    themeError.hidden=true;
+    const generation=epoch;
+    button.disabled=true;
+    try{
+      const result=await command({type:'centerpiece',centerpiece:id});
+      if(generation===epoch) applyCenterpiece(result.centerpiece);
+    }catch(error){
+      if(generation===epoch){themeError.textContent=error.message;themeError.hidden=false;}
+    }finally{button.disabled=false;}
+  });
+  centerpieceOptions.append(button);
+}
 function applyTheme(theme){
   currentTheme=Object.hasOwn(themeNames,theme)?theme:'paper';
   canvas.parentElement.dataset.theme=currentTheme;
@@ -1054,6 +1222,12 @@ function forgetPeer(id){
   peers.delete(id);
 }
 function receiveRoomMessage(data){
+  if(data.type==='centerpiece'){applyCenterpiece(data.centerpiece);return;}
+  if(data.type==='chat-hint'){
+    const player=peers.get(data.id);
+    if(presence==='outside'&&player&&!muted.has(data.id)) speak(player,'···');
+    return;
+  }
   if(data.type==='chat'){
     if(presence!=='inside') return;
     recordChat(data);
@@ -1075,6 +1249,7 @@ function receiveRoomMessage(data){
     selfId=data.self;
     isOwner=data.owner;
     applyTheme(data.theme);
+    applyCenterpiece(data.centerpiece);
     decorate.hidden=!isOwner||data.closed;
     closed=data.closed;
     blockedUntil=data.blockedUntil;
@@ -1144,6 +1319,8 @@ enter.addEventListener('click',async()=>{
     mine[2]=player.shirt;
     mine[4]=player.nickname;
     wallet.stars=stars;
+    rememberVisit(roomId,roomTitle);
+    for(const player of bubbles.keys()) removeBubble(player);
     startTransition(true);
   }catch(error){if(generation===epoch) report(error);}
   finally{
@@ -1185,6 +1362,7 @@ function setRoom(id,title){
   decorate.hidden=true;
   themeSheet.close();
   applyTheme('paper');
+  applyCenterpiece('none');
   clearTimeout(blockTimer);
   for(const player of bubbles.keys()) removeBubble(player);
   peers.clear();

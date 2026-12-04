@@ -8,7 +8,7 @@ async function post(path,data,cookie,status=200){
   assert.equal(res.status,status,JSON.stringify(value));
   return {value,cookie:res.headers.get('set-cookie')?.split(';')[0]};
 }
-const make=await post('/api/rooms',{title:'친구와 함께 🙏'},null,201);
+const make=await post('/api/rooms',{title:'친구와 함께 🙏',listed:true},null,201);
 const room=make.value.id;
 const path='/api/rooms/'+room;
 const streams=[];
@@ -41,6 +41,13 @@ try{
  await command(a,{type:'theme',theme:'invalid'},400);
  await command(a,{type:'theme',theme:'night'});
  for(const guest of [a,b]) assert.deepEqual(await guest.next(),{type:'theme',theme:'night'});
+ assert.equal(a.snapshot.centerpiece,'none');
+ await command(b,{type:'centerpiece',centerpiece:'moon'},403);
+ await command(a,{type:'centerpiece',centerpiece:'invalid'},400);
+ for(const centerpiece of ['tree','star','moon','box']){
+   await command(a,{type:'centerpiece',centerpiece});
+   for(const guest of [a,b]) assert.deepEqual(await guest.next(),{type:'centerpiece',centerpiece});
+ }
  await command(a,{type:'join'});await command(b,{type:'join'});
  assert.equal((await a.next()).type,'hello');
  const bJoined=await a.next();assert.equal(bJoined.id,b.snapshot.self);
@@ -63,6 +70,7 @@ try{
  assert.equal((await command(a,{type:'history'})).value.messages.length,1);
  await command(b,{type:'nickname',message:'소원 친구'});
  assert.equal((await a.next()).nickname,'소원 친구');
+ assert.deepEqual(await preview.next(),{type:'chat-hint',id:b.snapshot.self});
  assert.equal((await preview.next()).type,'nickname');
  await command(b,{type:'kick',target:a.snapshot.self},403);
  await command(a,{type:'kick',target:b.snapshot.self});
@@ -72,6 +80,10 @@ try{
  const reopened=await connect(path,b.cookie);
  assert.equal(reopened.snapshot.scores.thumb,1);
  assert.equal(reopened.snapshot.theme,'night');
+ assert.equal(reopened.snapshot.centerpiece,'box');
+ const directory=await fetch(origin+'/api/rooms').then(r=>r.json());
+ assert.equal(directory.rooms.find(r=>r.id===room)?.total,1);
+ assert(!directory.rooms.some(r=>r.id===other));
  assert.equal(reopened.snapshot.stars,0);
  assert.equal(await command(a,{type:'leave'}).then(r=>r.value.ok),true);
  const empty=await connect(path,a.cookie);
@@ -96,6 +108,7 @@ try{
  assert.equal(otherPipe.snapshot.theme,'paper');
  await command(a,{type:'close'});
  assert.equal((await connect(path,b.cookie)).snapshot.closed,true);
+ assert(!(await fetch(origin+'/api/rooms').then(r=>r.json())).rooms.some(r=>r.id===room));
  await command(b,{type:'join'},410);
  console.log('HTTP/SSE passed: anonymous guests, room isolation, movement, deduped tally, effects, chat, nickname, kick, wallet, empty-room history and closure');
 }finally{for(const stream of streams)stream.abort();}

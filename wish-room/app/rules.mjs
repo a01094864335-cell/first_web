@@ -7,3 +7,7 @@ export const effects={
 };
 
 export const themes=['paper','grass','sunset','night'];
+
+export const centerpieces=['none','tree','star','moon','box'];
+export const publicRoomsQuery=`SELECT id,title,theme,centerpiece,pray+bow+thumb+dab AS total
+  FROM rooms WHERE listed=1 AND closed=0 ORDER BY total DESC,rowid DESC LIMIT 30`;
