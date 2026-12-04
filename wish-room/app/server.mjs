@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {readFileSync,mkdirSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {actions,effects,themes} from './rules.mjs';
+import {actions,effects,themes,centerpieces,publicRoomsQuery} from './rules.mjs';
 
 const filename=process.env.WISH_DB||resolve('data/wish-room.sqlite');
 if(filename!==':memory:') mkdirSync(dirname(filename),{recursive:true});
@@ -30,6 +30,9 @@ db.exec(`CREATE TABLE IF NOT EXISTS room_chat (
 );
 CREATE INDEX IF NOT EXISTS room_chat_recent ON room_chat(room,seq DESC);
 `);
+const roomColumns=db.prepare('PRAGMA table_info(rooms)').all();
+if(!roomColumns.some(column=>column.name==='centerpiece')) db.exec("ALTER TABLE rooms ADD COLUMN centerpiece TEXT NOT NULL DEFAULT 'none'");
+if(!roomColumns.some(column=>column.name==='listed')) db.exec("ALTER TABLE rooms ADD COLUMN listed INTEGER NOT NULL DEFAULT 0");
 const page=readFileSync(new URL('./index.html',import.meta.url));
 const activeRooms=new Map();
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
@@ -123,14 +126,16 @@ const server=createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'});
       return res.end(page);
     }
+    if(req.method==='GET'&&url.pathname==='/api/rooms') return json(res,200,{rooms:db.prepare(publicRoomsQuery).all()});
     const route=url.pathname.match(/^\/api\/rooms(?:\/([a-f\d-]{36})(?:\/(events|command))?)?$/);
     if(!route) return json(res,404,{error:'페이지를 찾을 수 없어요.'});
     const visitor=identify(req,res);
     if(req.method==='POST'&&!route[1]){
-      const title=cleanText((await payload(req)).title,36);
+      const data=await payload(req);
+      const title=cleanText(data.title,36);
       if(!title) fail(400,'소원 제목을 입력해 주세요.');
       const id=randomUUID();
-      db.prepare('INSERT INTO rooms(id,title,owner) VALUES(?,?,?)').run(id,title,visitor.id);
+      db.prepare('INSERT INTO rooms(id,title,owner,listed) VALUES(?,?,?,?)').run(id,title,visitor.id,data.listed===true?1:0);
       return json(res,201,{id});
     }
     const id=route[1];
@@ -147,7 +152,7 @@ const server=createServer(async(req,res)=>{
         player.disconnect=null;
         startStarClock(player,visitor);
       }
-      emit(res,{type:'snapshot',self:visitor.player,title:room.title,theme:room.theme,owner:room.owner===visitor.id,closed:!!room.closed,
+      emit(res,{type:'snapshot',self:visitor.player,title:room.title,theme:room.theme,centerpiece:room.centerpiece,owner:room.owner===visitor.id,closed:!!room.closed,
         blockedUntil:kickUntil(id,visitor.player),stars:wallet(visitor),scores:records(room),players:[...live.players.values()].map(publicPlayer)});
       const heartbeat=setInterval(()=>res.write(': ping\n\n'),12000);
       res.on('close',()=>{
@@ -170,6 +175,13 @@ const server=createServer(async(req,res)=>{
     const live=runtime(id);
     const playerId=visitor.player;
     const now=Date.now();
+    if(data.type==='centerpiece'){
+      if(room.owner!==visitor.id) fail(403,'방장만 소원 대상을 바꿀 수 있어요.');
+      if(!centerpieces.includes(data.centerpiece)) fail(400,'소원 대상을 확인해 주세요.');
+      db.prepare('UPDATE rooms SET centerpiece=? WHERE id=?').run(data.centerpiece,id);
+      broadcast(live,{type:'centerpiece',centerpiece:data.centerpiece});
+      return json(res,200,{centerpiece:data.centerpiece});
+    }
     if(data.type==='theme'){
       if(room.owner!==visitor.id) fail(403,'방장만 배경을 바꿀 수 있어요.');
       if(!themes.includes(data.theme)) fail(400,'배경을 확인해 주세요.');
@@ -244,7 +256,10 @@ const server=createServer(async(req,res)=>{
       db.prepare('INSERT INTO room_chat(room,player,event,nickname,message,created) VALUES(?,?,?,?,?,?)').run(id,playerId,data.event,player.nickname,message,now);
       player.lastChat=now;
       const entry=find.get(id,playerId,data.event);
-      for(const stream of live.streams) if(live.players.get(stream.id)?.chatTabs.has(stream.tab)) emit(stream.res,{type:'chat',...entry});
+      for(const stream of live.streams){
+        emit(stream.res,live.players.get(stream.id)?.chatTabs.has(stream.tab)
+          ?{type:'chat',...entry}:{type:'chat-hint',id:playerId});
+      }
       return json(res,200,{entry});
     }else if(data.type==='nickname'){
       const nickname=cleanText(data.message,16);
