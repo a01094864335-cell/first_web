@@ -104,7 +104,7 @@ header h1{overflow-wrap:anywhere}
 .chat-failure{margin:0 12px 8px;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#792f22;font-size:12px}
 .chat-failure button{padding:5px 8px;white-space:nowrap}
 .home{
-  padding:0;gap:0;background:#fbf2e2;color:#302116;border:1px solid #a79883;
+  padding:0;gap:0;background:#fcf1e0;color:#302116;border:1px solid #a79883;
   border-radius:15px;overflow:hidden;min-height:100svh;justify-content:stretch;
 }
 .home-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 17px}
@@ -114,8 +114,8 @@ header h1{overflow-wrap:anywhere}
 .home h1::before,.home h1::after{content:'';position:absolute;top:50%;width:15px;height:4px;border-radius:5px;background:#81946b;box-shadow:0 -9px #81946b,0 9px #81946b}
 .home h1::before{left:-23px;transform:rotate(15deg)}
 .home h1::after{right:-23px;transform:rotate(-15deg)}
-.home-scene{display:flex;align-items:center;flex:1;min-height:0}
-.home-art{display:block;width:100%;height:auto;mix-blend-mode:multiply}
+.home-scene{display:flex;align-items:center;flex:1;min-height:0;overflow:hidden}
+.home-art{display:block;width:100%;height:clamp(235px,43svh,340px);object-fit:cover;object-position:center;mask-image:linear-gradient(transparent,#000 10%,#000 94%,transparent)}
 .home .browse{margin:0 11px 12px;padding:13px 10px;border:0;border-radius:13px;background:#d96a55;color:#fff9eb;font-size:clamp(20px,6.1vw,29px);font-weight:950;min-height:54px;line-height:1.1}
 .home .browse:active{background:#bd5141}
 @media(min-width:540px){.home{min-height:min(780px,calc(100svh - 30px))}}
