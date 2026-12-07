@@ -176,6 +176,23 @@ header h1{overflow-wrap:anywhere}
 @media(min-width:540px){.room{height:min(830px,calc(var(--room-height,100dvh) - 30px))}}
 @media(max-height:520px){.controls{padding-block:4px}.controls>button{min-height:46px}.controls .wish-icon{width:25px;height:25px}.chat-feed{--chat-row:21px}}
 @media(prefers-reduced-motion:reduce){.star-sheet{animation:none}}
+.special-sheet{margin:auto;width:calc(100% - 28px);max-width:400px;border-radius:20px;padding:22px;background:#fff8e9;max-height:calc(100dvh - 32px);overflow:auto}
+.special-eyebrow{color:#957044;font-size:11px;font-weight:800;margin:0 0 8px}
+.special-sheet h2{font-size:24px;margin:0 0 10px;letter-spacing:-.04em}
+.special-copy{font-size:14px;line-height:1.6;margin:0 0 16px;white-space:pre-line}
+.special-examples{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;list-style:none;padding:0;margin:0 0 14px}
+.special-examples li{padding:12px 3px;text-align:center;background:#f2e9d6;border-radius:12px}
+.special-examples span{display:block;font-size:29px;margin-bottom:7px}
+.special-examples strong{display:block;font-size:12px}
+.special-examples small{display:block;font-size:9px;margin-top:4px;font-weight:500}
+.special-terms{font-size:11px;text-align:center;color:#777062;line-height:1.6}
+.special-watch,.special-later{display:block;width:100%;padding:12px;font-size:14px}
+.special-watch{background:#d97760;color:#fff9ef;border-color:#a95e49;margin-top:14px;min-height:44px}
+.special-watch:disabled{opacity:.65}
+.special-later{background:transparent;border:0;color:#777062;font-size:12px;margin-top:3px}
+.special-error{font-size:12px;color:#8b3526}
+.special-shortcut{display:block;width:100%;min-height:34px;margin:0 0 7px;border:1px solid #d7b872;border-radius:11px;background:#fff3d2;color:#583f2b;font-weight:700}
+.special-shortcut:disabled{opacity:1}
 </style>
 <main class="home" hidden>
 <div class="home-top"><strong>소원방</strong><button class="create" type="button">+ 방 만들기</button></div>
@@ -227,7 +244,7 @@ header h1{overflow-wrap:anywhere}
 <small class="power-status sr-only" role="status"></small>
 <section class="star-sheet" id="star-effects" aria-labelledby="star-title" hidden>
 <div class="star-heading"><h2 id="star-title">별 효과</h2><button type="button" class="close-stars" aria-label="별 효과 닫기">×</button></div>
-<p class="star-balance"></p><p class="star-error" role="status" hidden></p>
+<p class="star-balance"></p><button class="special-shortcut" type="button">광고 보기 · 그랜절 등 강화</button><p class="star-error" role="status" hidden></p>
 <div class="star-items"></div>
 </section>
 </div>
@@ -252,7 +269,17 @@ header h1{overflow-wrap:anywhere}
 <p class="theme-error" role="status" hidden></p>
 <div class="sheet-actions"><button class="close-theme" type="button">닫기</button></div>
 </dialog>
+<dialog class="special-sheet" aria-labelledby="special-title">
+<p class="special-eyebrow">✦ 더 특별한 소원 응원</p><h2 id="special-title">동작을 더 멋지게!</h2>
+<p class="special-copy">30초 광고를 보고, 1분 동안 특별 동작을 써볼까요?</p>
+<ul class="special-examples"><li><span aria-hidden="true">🫶</span><strong>큰 손하트</strong><small>손을 앞으로 쭉!</small></li><li><span aria-hidden="true">👥</span><strong>8명의 분신</strong><small>함께 펼치는 댑</small></li><li><span aria-hidden="true">🙇</span><strong>그랜절 3번</strong><small>더 크게, 더 간절하게</small></li></ul>
+<p class="special-terms">별 효과 10종 모두 강화 · 1분간 별 소모 없이</p>
+<p class="special-error" role="status" hidden></p>
+<button class="special-watch" type="button">광고 보고 1분 받기</button><button class="special-later" type="button">나중에 할게요</button>
+</dialog>
+<script src="/assets/motion-art.js"></script>
 <script>
+const motionArt=window.WishMotionArt.create(()=>requestRoomFrame());
 const homeUrl=new URL(location.href);
 homeUrl.search='';
 homeUrl.hash='';
@@ -497,11 +524,11 @@ function finishTransition(entering,ms){
   chat.hidden=!entering;
   chatFeed.hidden=!entering;
   nicknameShortcut.hidden=!entering;
-  if(entering){updateNickname();void loadChatHistory();}
+  if(entering){updateNickname();void loadChatHistory();maybeOfferSpecial();}
   else clearChat();
   canvas.tabIndex=entering?0:-1;
   canvas.parentElement.classList.toggle('in-room',entering);
-  if(!entering){destinations.delete(mine);boosts.delete(mine);effects.delete(mine);setStarOpen(false);}
+  if(!entering){specialSheet.close();clearTimeout(specialOfferTimer);specialOfferTimer=undefined;destinations.delete(mine);boosts.delete(mine);effects.delete(mine);setStarOpen(false);}
   updateCount();
   leave.hidden=!entering;
   enter.disabled=false;
@@ -642,6 +669,92 @@ const catalog={
   wave:{name:'소원 파동',cost:2,ms:1800,action:'bow',description:'절하면 바닥에 링이 번져요'}
 };
 
+const enhancedEffectMs={giant:8000,rain:4200,rocket:4800,confetti:4400,spotlight:5400,halo:4800,trail:5200,hearts:4800,echo:4200,wave:8400};
+const durationOf=effect=>effect.duration??catalog[effect.id].ms;
+const special={uses:0,until:0,deadline:0};
+const specialSheet=document.querySelector('.special-sheet');
+const specialShortcut=document.querySelector('.special-shortcut');
+const specialWatch=document.querySelector('.special-watch');
+const specialTitle=document.querySelector('#special-title');
+const specialCopy=document.querySelector('.special-copy');
+const specialError=document.querySelector('.special-error');
+let specialStage='offer',specialClaiming=false,specialTick,specialOfferTimer,offeredSpecial=false;
+const specialActive=()=>performance.now()<special.deadline;
+const specialPrompts=['광고보고 그랜절하기','광고보고 분신술 강화','광고보고 손하트','광고보고 초거대화','광고보고 유성우','광고보고 로켓 점프','광고보고 폭죽 피날레','광고보고 주인공 등장','광고보고 별의 궤도','광고보고 별빛 길'];
+let specialPromptIndex=0;
+const rollingSpecial=setInterval(()=>{
+  if(document.hidden||presence!=='inside'||specialActive()||reducedMotion.matches) return;
+  specialPromptIndex=(specialPromptIndex+1)%specialPrompts.length;
+  updateSpecial();
+  specialShortcut.animate([{transform:'translateY(3px)',opacity:.35},{transform:'translateY(0)',opacity:1}],{duration:250,easing:'ease-out'});
+},3000);
+function syncSpecial(data){
+  if(!data) return;
+  special.uses=data.uses;special.until=data.until;
+  special.deadline=performance.now()+Math.max(0,data.until-data.now);
+  updateSpecial();
+}
+function updateSpecial(){
+  const remaining=Math.max(0,Math.ceil((special.deadline-performance.now())/1000));
+  specialShortcut.hidden=false;
+  specialShortcut.disabled=remaining>0;
+  const label=remaining?'✦ 특별 동작 '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0'):specialPrompts[specialPromptIndex];
+  if(specialShortcut.textContent!==label) specialShortcut.textContent=label;
+  clearTimeout(specialTick);
+  if(remaining) specialTick=setTimeout(()=>{updateSpecial();updatePower();if(!starSheet.hidden)renderStarShop();},Math.min(1000,Math.max(1,special.deadline-performance.now()+10)));
+}
+function activeStarEffect(now){
+  const e=effects.get(mine);return e&&now-e.start<durationOf(e)?{until:e.start+durationOf(e)}:null;
+}
+function specialAlreadyOffered(){
+  if(offeredSpecial) return true;
+  try{return localStorage.getItem('wish-special-offered:'+selfId)==='1';}catch{return false;}
+}
+function showSpecialOffer(){
+  if(presence!=='inside'||!ready||specialActive()||specialSheet.open) return;
+  offeredSpecial=true;
+  try{localStorage.setItem('wish-special-offered:'+selfId,'1');}catch{}
+  specialStage='offer';specialError.hidden=true;
+  specialTitle.textContent='동작을 더 멋지게!';
+  specialCopy.textContent='30초 광고를 보고, 1분 동안 특별 동작을 써볼까요?';
+  specialWatch.textContent='광고 보고 1분 받기';specialWatch.disabled=false;
+  specialSheet.showModal();
+}
+function maybeOfferSpecial(){
+  if(special.uses<3||specialActive()||specialAlreadyOffered()||presence!=='inside'||!ready||specialOfferTimer) return;
+  const active=activeStarEffect(performance.now());
+  specialOfferTimer=setTimeout(()=>{
+    specialOfferTimer=undefined;
+    if(presence!=='inside'||specialActive()||specialAlreadyOffered()) return;
+    if(document.hidden||document.querySelector('dialog[open]')||document.activeElement?.matches('input')||activeStarEffect(performance.now())){
+      specialOfferTimer=setTimeout(()=>{specialOfferTimer=undefined;maybeOfferSpecial();},1500);
+      return;
+    }
+    showSpecialOffer();
+  },active?Math.max(250,active.until-performance.now()+250):250);
+}
+specialShortcut.addEventListener('click',showSpecialOffer);
+document.querySelector('.special-later').addEventListener('click',()=>specialSheet.close());
+specialWatch.addEventListener('click',async()=>{
+  if(specialClaiming) return;
+  if(specialStage==='offer'){
+    specialStage='gift';
+    specialTitle.textContent='1분 혜택을 그냥 드려요';
+    specialCopy.textContent='지금 볼 수 있는 광고가 없어서\n1분 혜택을 그냥 드려요.\n시작하면 모든 별 효과가 특별해져요!';
+    specialWatch.textContent='1분 혜택 시작';
+    return;
+  }
+  const generation=epoch;
+  specialClaiming=true;specialWatch.disabled=true;specialError.hidden=true;
+  try{
+    const result=await command({type:'special-reward'});
+    if(generation!==epoch) return;
+    syncSpecial(result.special);updatePower();if(!starSheet.hidden)renderStarShop();specialSheet.close();
+    showNotice('✦ 1분간 특별 동작을 무료로!');
+  }catch(error){if(generation===epoch){specialError.textContent=error.message;specialError.hidden=false;}}
+  finally{specialClaiming=false;specialWatch.disabled=false;}
+});
+
 function smooth(value){
   const p=Math.max(0,Math.min(1,value));
   return p*p*(3-2*p);
@@ -670,13 +783,17 @@ function renderStarShop(){
   for(const button of effectItems.children){
     const id=button.dataset.effect;
     const effect=catalog[id];
-    button.disabled=spendingStar||!ready||wallet.stars<effect.cost||(effect.action&&effect.action!==mine[3])
+    const enhanced=specialActive();
+    button.querySelector('.cost').textContent=enhanced?'무료':effect.cost+' 별';
+    button.disabled=spendingStar||!ready||Boolean(activeStarEffect(now))
+      ||(!enhanced&&(wallet.stars<effect.cost||(effect.action&&effect.action!==mine[3])))
       ||(id==='giant'&&now-(boosts.get(mine)??-Infinity)<boostDuration);
   }
 }
 async function useStarEffect(id){
   try{
-    await command({type:'effect',message:id});
+    const result=await command({type:'effect',message:id});
+    syncSpecial(result.special);maybeOfferSpecial();
     return true;
   }catch(error){starError.textContent=error.message;starError.hidden=false;return false;}
 }
@@ -722,17 +839,180 @@ grow.addEventListener('click',()=>{
 });
 document.querySelector('.close-stars').addEventListener('click',()=>setStarOpen(false,true));
 document.addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&!starSheet.hidden){event.preventDefault();setStarOpen(false,true);}
+  if(event.key==='Escape'&&!specialSheet.open&&!starSheet.hidden){event.preventDefault();setStarOpen(false,true);}
 });
 document.addEventListener('pointerdown',event=>{
-  if(!starSheet.hidden&&!starSheet.contains(event.target)&&!grow.contains(event.target)) setStarOpen(false);
+  if(!specialSheet.open&&!starSheet.hidden&&!starSheet.contains(event.target)&&!grow.contains(event.target)) setStarOpen(false);
 });
+function drawHeart(x,y,size,color){
+  ctx.save();ctx.translate(x,y);ctx.scale(size/12,size/12);
+  ctx.beginPath();ctx.moveTo(0,7);ctx.bezierCurveTo(-17,-3,-7,-15,0,-7);ctx.bezierCurveTo(7,-15,17,-3,0,7);
+  ctx.fillStyle=color;ctx.fill();ctx.restore();
+}
+function drawSpecialHands(p){
+  const reach=reducedMotion.matches?1:smooth(Math.min(1,p/.22))*(1-smooth((p-.84)/.16));
+  ctx.save();
+  ctx.lineCap='round';ctx.lineJoin='round';
+  // One arm reaches toward the viewer, beside the face rather than over it.
+  ctx.beginPath();ctx.moveTo(10,-4);ctx.quadraticCurveTo(19,12,27+reach*5,-3);
+  ctx.strokeStyle='#6d5040';ctx.lineWidth=8;ctx.stroke();ctx.strokeStyle='#fff1d6';ctx.lineWidth=5.5;ctx.stroke();
+  ctx.translate(24+reach*8,-9-reach*3);ctx.rotate(-.12*reach);ctx.scale(.65+reach*.65,.65+reach*.65);
+  ctx.fillStyle='#fff1d6';ctx.strokeStyle='#6d5040';ctx.lineWidth=1.35;
+  // The index finger points diagonally up; the thumb crosses it in front.
+  ctx.beginPath();ctx.moveTo(-7,15);ctx.lineTo(-10,4);ctx.quadraticCurveTo(-12,-2,-7,-9);
+  ctx.lineTo(5,-21);ctx.bezierCurveTo(10,-26,13,-20,8,-15);ctx.lineTo(1,-6);
+  ctx.bezierCurveTo(13,-10,17,-2,12,9);ctx.lineTo(8,16);ctx.closePath();ctx.fill();ctx.stroke();
+  for(const [x,y] of [[5,-5],[7,1],[7,7]]){
+    ctx.beginPath();ctx.moveTo(x+5,y);ctx.quadraticCurveTo(x-4,y-5,x-5,y);ctx.quadraticCurveTo(x-4,y+4,x+2,y+4);ctx.fill();ctx.stroke();
+  }
+  ctx.beginPath();ctx.moveTo(-7,12);ctx.bezierCurveTo(-12,3,-8,-9,-5,-23);
+  ctx.bezierCurveTo(-4,-29,3,-28,3,-22);ctx.lineTo(2,-10);ctx.quadraticCurveTo(5,-3,8,2);
+  ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.moveTo(-3,-23);ctx.quadraticCurveTo(0,-25,1,-22);ctx.strokeStyle='#d2b79b';ctx.lineWidth=.8;ctx.stroke();
+  drawHeart(1,-34,5+reach*2,'#dc7187');
+  ctx.restore();
+}
+function drawGrandBow(shirt,p,scale){
+  const cycle=(p*3)%1;
+  const rise=reducedMotion.matches?1:smooth((cycle-.08)/.23)*(1-smooth((cycle-.68)/.24));
+  const headY=-30+32*rise,shoulderY=-7-14*rise,hipY=6-48*rise;
+  ctx.save();ctx.scale(scale,scale);ctx.lineCap='round';ctx.lineJoin='round';
+  const limb=(points,width=7)=>{
+    ctx.beginPath();ctx.moveTo(...points[0]);for(const point of points.slice(1))ctx.lineTo(...point);
+    ctx.strokeStyle='#6d5040';ctx.lineWidth=width+2;ctx.stroke();ctx.strokeStyle='#fff1d6';ctx.lineWidth=width;ctx.stroke();
+  };
+  // Hands support the head; the two legs straighten together above the torso.
+  for(const side of [-1,1]){
+    const kneeY=12-66*rise,footY=17-86*rise;
+    limb([[side*5,hipY],[side*(6+7*Math.sin(Math.PI*rise)),kneeY],[side*5,footY]],8);
+    limb([[side*10,shoulderY],[side*(18+7*rise),5+8*rise],[side*(15+7*rise),7+9*rise]],6);
+  }
+  ctx.beginPath();ctx.moveTo(-11,shoulderY);ctx.quadraticCurveTo(0,shoulderY+4,11,shoulderY);
+  ctx.lineTo(10,hipY);ctx.quadraticCurveTo(0,hipY+3*(1-2*rise),-10,hipY);ctx.closePath();
+  ctx.fillStyle=shirt;ctx.strokeStyle='#6d5040';ctx.lineWidth=1.4;ctx.fill();ctx.stroke();
+  // Reuse the original face, rotating it so the crown touches the floor.
+  ctx.save();ctx.translate(0,headY);ctx.rotate(Math.PI*rise);
+  ctx.drawImage(atlas,181,608,78,76,-18.5,-18,37,36);ctx.restore();
+  ctx.restore();
+}
+function paintCelebration(id,x,y,s,p,enhanced=false){
+  const fade=Math.min(1,p*9,(1-p)*5);
+  ctx.save();ctx.translate(x,y);ctx.scale(s,s);
+  if(id==='hearts'){
+    const glow=ctx.createRadialGradient(0,-35,8,0,-35,enhanced?135:80);
+    glow.addColorStop(0,'#f298b52b');glow.addColorStop(1,'#f298b500');
+    ctx.globalAlpha=fade;ctx.fillStyle=glow;ctx.fillRect(-145,-185,290,225);
+    const count=enhanced?42:18;
+    for(let i=0;i<count;i++){
+      const q=(p*(enhanced?1.8:1.2)+i/count)%1,a=i*2.399;
+      const spread=(enhanced?135:78)*(.25+q*.75);
+      const dx=Math.cos(a)*spread+Math.sin(q*9+i)*6,dy=12-q*(enhanced?180:125)+Math.sin(a)*18;
+      ctx.globalAlpha=fade*Math.sin(Math.PI*q)*(.65+(i%3)*.15);
+      drawHeart(dx,dy,(enhanced?7:4)+(i%4)*(enhanced?3.2:2),['#ed809e','#d96089','#f3acb3','#e6a366'][i%4]);
+    }
+    if(enhanced)for(const start of [.12,.46,.72]){
+      const q=(p-start)/.32;if(q<0||q>1)continue;
+      for(let i=0;i<8;i++){const a=i*Math.PI/4;ctx.globalAlpha=(1-q)*fade;drawHeart(Math.cos(a)*(18+q*116),-35+Math.sin(a)*(12+q*62),12*(1-q)+3,['#e96c97','#f0a9c0'][i%2]);}
+    }
+    for(let i=0;i<(enhanced?18:6);i++){
+      const q=(p*1.7+i*.113)%1,a=i*2.399;ctx.globalAlpha=fade*Math.sin(Math.PI*q);ctx.fillStyle=i%2?'#f3c66e':'#fff0bc';ctx.font=(enhanced?13:9)+'px system-ui';ctx.textAlign='center';ctx.fillText('✦',Math.cos(a)*(enhanced?130:75),-20-q*145);
+    }
+  }else{
+    const colors=['#e27e97','#a58bd2','#e8bb58','#8fbca3','#72b9c9','#ee9c6b'];
+    const bursts=enhanced?[.16,.32,.49,.65]:[.2,.48];
+    for(const [burst,start] of bursts.entries()){
+      const q=(p-start)/.36;if(q<0||q>=1)continue;
+      const ox=enhanced?(burst%2?-62:62):0,oy=enhanced?-68-(burst%2)*24:-55;
+      const count=enhanced?24:14,r=q*(enhanced?145:95);
+      for(let i=0;i<count;i++){
+        const a=i*Math.PI*2/count+burst*.5,dx=ox+Math.cos(a)*r,dy=oy+Math.sin(a)*r*.63-50*q+95*q*q;
+        ctx.save();ctx.globalAlpha=fade*(1-q)*1.2;ctx.translate(dx,dy);ctx.rotate(a+q*8*(i%2?1:-1));ctx.fillStyle=colors[(i+burst)%colors.length];
+        if(i%5===0){ctx.font=(enhanced?17:12)+'px system-ui';ctx.textAlign='center';ctx.fillText('✦',0,0);}else ctx.fillRect(-2,-5,enhanced?5:3,enhanced?11:7);
+        ctx.restore();
+      }
+      ctx.globalAlpha=fade*(1-q)*.55;ctx.strokeStyle=colors[burst];ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(ox,oy,8+r*.65,0,Math.PI*2);ctx.stroke();
+    }
+    if(enhanced)for(let i=0;i<24;i++){
+      const q=(p+i/24)%1;ctx.save();ctx.globalAlpha=fade*.75;ctx.translate(Math.sin(i*2.399)*145,-155+q*190);ctx.rotate(i+q*7);ctx.fillStyle=colors[i%6];ctx.fillRect(-2,-4,4,8);ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+function paintEnhancedEffect(player,x,y,s,ms,t,entry,p){
+  const id=entry.id;
+  const fade=Math.min(1,p*8,(1-p)*5);
+  ctx.save();ctx.globalAlpha=fade;ctx.textAlign='center';ctx.textBaseline='middle';
+  if(id==='echo'){
+    for(let i=0;i<8;i++){
+      const angle=i*Math.PI/4;
+      const spread=smooth(Math.min(1,p/.24));
+      const dx=Math.cos(angle)*(70+(i%2)*22)*spread*s;
+      const dy=Math.sin(angle)*34*spread*s-12*s;
+      ctx.save();ctx.globalAlpha=fade*(.38+(i%2)*.18);
+      character(x+dx,y+dy,s,player,t+i*.035,.82,true);ctx.restore();
+    }
+    ctx.strokeStyle='#b39ac5';ctx.lineWidth=2;
+    ctx.beginPath();ctx.ellipse(x,y+18*s,96*s,30*s,0,0,Math.PI*2);ctx.stroke();
+  }else if(id==='wave'){
+    const phase=(p*3)%1;
+    const pulse=Math.max(0,(phase-.31)/.69);
+    for(let i=0;i<3;i++){
+      const radius=Math.max(0,pulse-i*.12);
+      ctx.globalAlpha=fade*(1-radius)*.8;ctx.strokeStyle=['#ba8654','#d6ac69','#e8ca89'][i];ctx.lineWidth=(3-i*.6)*s;
+      ctx.beginPath();ctx.ellipse(x,y+18*s,(20+radius*125)*s,(7+radius*36)*s,0,0,Math.PI*2);ctx.stroke();
+    }
+    ctx.globalAlpha=fade;ctx.fillStyle='#82512b';ctx.font='bold '+Math.round(14*s)+'px system-ui';
+    ctx.fillText('그랜절 '+Math.min(3,Math.floor(p*3)+1)+'/3',x,y-90*s);
+  }else if(id==='spotlight'){
+    for(const shift of [-24,0,24]){
+      ctx.beginPath();ctx.moveTo(x+(shift-8)*s,y-165*s);ctx.lineTo(x+(shift+8)*s,y-165*s);
+      ctx.lineTo(x+55*s,y+24*s);ctx.lineTo(x-55*s,y+24*s);ctx.closePath();ctx.fillStyle='#efd68a3d';ctx.fill();
+    }
+    ctx.strokeStyle='#d7b468';ctx.lineWidth=2*s;ctx.beginPath();ctx.ellipse(x,y+21*s,48*s,14*s,0,0,Math.PI*2);ctx.stroke();
+  }else if(id==='giant'){
+    ctx.strokeStyle='#c78d49';ctx.lineWidth=3*s;
+    for(let i=0;i<2;i++){ctx.beginPath();ctx.ellipse(x,y+20*s,(40+i*22)*s,(12+i*8)*s,0,0,Math.PI*2);ctx.stroke();}
+    for(let i=0;i<8;i++){const a=i*Math.PI/4+t;ctx.fillStyle='#d7a349';ctx.font=Math.round(16*s)+'px system-ui';ctx.fillText('✦',x+Math.cos(a)*65*s,y-40*s+Math.sin(a)*60*s);}
+  }else if(id==='trail'){
+    if(destinations.has(player)&&(!entry.trail.length||ms-entry.trail.at(-1).at>65))entry.trail.push({x,y,at:ms});
+    while(entry.trail.length&&ms-entry.trail[0].at>1500)entry.trail.shift();
+    for(const [i,mark] of entry.trail.entries()){
+      ctx.globalAlpha=fade*(1-(ms-mark.at)/1500);ctx.fillStyle=['#cd8d4d','#b890c8','#8fa977'][i%3];ctx.font=Math.round(22*s)+'px system-ui';ctx.fillText('✦',mark.x,mark.y+18*s);
+    }
+  }else{
+    const colors=['#d58c55','#d06a83','#9fae74','#a887c1'];
+    const total=id==='hearts'?16:28;
+    for(let i=0;i<total;i++){
+      const angle=i*2.399;
+      const phase=(p+i/total)%1;
+      let dx=Math.cos(angle)*85,dy=-30-phase*110;
+      if(id==='rocket'){dx=Math.sin(i*2+t*15)*(10+phase*25);dy=20+phase*110;}
+      if(id==='rain'){dx=Math.cos(angle)*110+phase*24;dy=-165+phase*190;ctx.strokeStyle='#d7b46f';ctx.lineWidth=1.5*s;ctx.beginPath();ctx.moveTo(x+(dx-10)*s,y+(dy-18)*s);ctx.lineTo(x+dx*s,y+dy*s);ctx.stroke();}
+      if(id==='confetti'){dx=Math.cos(angle)*phase*135;dy=-105+Math.sin(angle)*phase*80+phase*phase*100;}
+      if(id==='halo'){dx=Math.cos(angle+t*(i%2?3:-3))*(i%2?65:42);dy=Math.sin(angle+t*(i%2?3:-3))*22-10;}
+      ctx.globalAlpha=fade*(.5+.5*Math.sin(Math.PI*phase));
+      if(id==='hearts')drawHeart(x+dx*s,y+dy*s,(7+(i%3)*4)*s,colors[i%2]);
+      else{
+        ctx.fillStyle=colors[i%4];ctx.font=Math.round((id==='rocket'?18:12+(i%3)*4)*s)+'px system-ui';
+        ctx.fillText(id==='confetti'?'▪':'✦',x+dx*s,y+dy*s);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+
 function paintEffect(player,x,y,s,ms,t){
   const entry=effects.get(player);
   if(!entry||reducedMotion.matches) return;
   const {id,start,trail}=entry;
   const age=ms-start;
-  const p=age/catalog[id].ms;
+  const p=age/durationOf(entry);
+  if(entry.enhanced&&age>=0&&p<1){
+    if(id==='hearts'||id==='confetti')paintCelebration(id,x,y,s,p,true);
+    else paintEnhancedEffect(player,x,y,s,ms,t,entry,p);
+    return;
+  }
   ctx.save();
   ctx.globalAlpha=Math.max(0,Math.min(1,(1-p)*2));
   ctx.textAlign='center';
@@ -786,12 +1066,12 @@ function paintEffect(player,x,y,s,ms,t){
   ctx.restore();
 }
 function smoothPhase(effect,ms){
-  return Math.max(0,Math.min(1,(ms-effect.start)/catalog[effect.id].ms));
+  return Math.max(0,Math.min(1,(ms-effect.start)/durationOf(effect)));
 }
 function placement(player,ms,w,h,s){
   let x=player[0]*w,y=player[1]*h;
   let lift=0;
-  const scale=sizeAt(ms-(boosts.get(player)??-Infinity));
+  const scale=sizeAt(ms-(boosts.get(player)??-Infinity))*(effects.get(player)?.id==='giant'&&effects.get(player)?.enhanced?1.45:1);
   for(const [source,start] of boosts){
     if(player===source) continue;
     const age=ms-start;
@@ -814,7 +1094,7 @@ function placement(player,ms,w,h,s){
   const effect=effects.get(player);
   if(effect&&!reducedMotion.matches){
     const phase=smoothPhase(effect,ms);
-    if(effect.id==='rocket') lift+=Math.sin(Math.PI*phase)*100*s;
+    if(effect.id==='rocket') lift+=Math.sin(Math.PI*phase)*(effect.enhanced?160:100)*s;
     if(effect.id==='confetti'&&phase>.20&&phase<.56) lift+=Math.sin(Math.PI*(phase-.20)/.36)*34*s;
   }
   const margin=Math.min(w/2,30*s*scale);
@@ -843,22 +1123,24 @@ function drawBoostEffects(ms,w,h,s){
   }
 }
 
-function character(x,y,s,player,t,scale=1){
+function character(x,y,s,player,t,scale=1,clone=false){
   const [,,shirt,action]=player;
   const age=player===mine?Math.max(0,t*1000-poseStart):t*1000+x*11;
   ctx.save();
   ctx.translate(x,y);
   ctx.scale(s,s);
   oval(0,20,24,5,player===mine?'#d19476':'#c5c8ae',false);
-  if(atlas.complete && atlas.naturalWidth){
-    const walking=destinations.has(player);
-    let [frame,mirrored]=walking||action==='idle'?walkFrame(player,t*1000):[spriteFrame(action,age,t*1000),false];
+  const activeArt=effects.get(player);
+  const useArt=activeArt&&activeArt.enhanced&&motionArt.has(activeArt.id);
+  const drawn=useArt&&motionArt.draw(ctx,activeArt.id,reducedMotion.matches ? .48 : smoothPhase(activeArt,t*1000),shirt,scale);
+  if(!drawn&&atlas.complete && atlas.naturalWidth){
+    let [frame,mirrored]=destinations.has(player)||action==='idle'?walkFrame(player,t*1000):[spriteFrame(action,age,t*1000),false];
     let squash=0;
     const effect=effects.get(player);
     if(effect&&!reducedMotion.matches){
       const p=smoothPhase(effect,t*1000);
       if(effect.id==='halo'){
-        const facing=Math.min(4,Math.floor(.5+4*Math.max(0,(p-.12)/.64)));
+        const facing=effect.enhanced?Math.floor(p*10)%5:Math.min(4,Math.floor(.5+4*Math.max(0,(p-.12)/.64)));
         frame=[21,27,24,27,21][facing];
         mirrored=facing===3;
       }
@@ -868,14 +1150,23 @@ function character(x,y,s,player,t,scale=1){
         else if(p<.70) squash=.12*Math.sin(Math.PI*(p-.56)/.14);
       }
       if(effect.id==='rocket'){frame=13;mirrored=false;}
+      if(effect.enhanced&&effect.id==='hearts'){frame=21;mirrored=false;}
+      if(effect.enhanced&&effect.id==='rain'){frame=p<.2?1:2;mirrored=false;}
+      if(effect.enhanced&&effect.id==='spotlight'){frame=[21,10,11,12,13][Math.min(4,Math.floor(p*5))];mirrored=false;}
+      if(effect.enhanced&&effect.id==='trail'){[frame,mirrored]=walkFrame(player,t*1000);}
+      if(effect.enhanced&&effect.id==='rocket'&&p<.18)squash=.25*Math.sin(Math.PI*p/.18);
     }
     ctx.save();
+    if(effect?.enhanced&&effect.id==='rocket'&&!reducedMotion.matches) ctx.rotate(-Math.sin(Math.PI*smoothPhase(effect,t*1000))*.12);
     if(mirrored) ctx.scale(-1,1);
     const wide=72*scale*(1+squash*.5),high=72*scale*(1-squash);
-    ctx.drawImage(tintedAtlas(shirt),frame%5*150,Math.floor(frame/5)*150,150,150,-wide/2,19-high*66/72,wide,high);
+    if(effect?.enhanced&&effect.id==='wave')drawGrandBow(shirt,reducedMotion.matches ? .17 : smoothPhase(effect,t*1000),scale);
+    else ctx.drawImage(tintedAtlas(shirt),frame%5*150,Math.floor(frame/5)*150,150,150,-wide/2,19-high*66/72,wide,high);
     ctx.restore();
   }
-  if(player[4]||player===mine){
+  const enhancedEffect=effects.get(player);
+  if(!drawn&&enhancedEffect?.enhanced&&enhancedEffect.id==='hearts') drawSpecialHands(reducedMotion.matches ? .5 : smoothPhase(enhancedEffect,t*1000));
+  if(!clone&&(player[4]||player===mine)){
     ctx.font='bold 11px system-ui';
     ctx.fillStyle=currentTheme==='night'?'#fff3d8':ink;
     ctx.textAlign='center';
@@ -1053,7 +1344,7 @@ function draw(ms){
   nextPoseChange=Infinity;
   const t=ms/1000;
   if(boosts.has(mine)) updatePower(ms);
-  for(const [player,effect] of effects) if(ms-effect.start>=catalog[effect.id].ms) effects.delete(player);
+  for(const [player,effect] of effects) if(ms-effect.start>=durationOf(effect)){effects.delete(player);if(player===mine&&!starSheet.hidden)renderStarShop();}
   for(const [player,start] of boosts) if(ms-start>=boostDuration) boosts.delete(player);
   for(const [player,start] of demoEffects) if(ms-start>=680) demoEffects.delete(player);
   measuredCanvas??=canvas.getBoundingClientRect();
@@ -1428,13 +1719,11 @@ function speak(player,message){
   requestRoomFrame();
 }
 function syncEffect(player,effect){
-  if(!effect||!Object.hasOwn(catalog,effect.id)) return;
+  if(!effect||!Object.hasOwn(catalog,effect.id)||effect.until<=Date.now()) return;
   const start=performance.now()-Math.max(0,Date.now()-effect.start);
-  if(effect.id==='giant'){
-    if(!boosts.has(player)) boosts.set(player,start);
-  }else if(effects.get(player)?.serverStart!==effect.start){
-    effects.set(player,{id:effect.id,start,serverStart:effect.start,trail:[]});
-  }
+  if(effect.id==='giant'&&!boosts.has(player)) boosts.set(player,start);
+  if((effect.id!=='giant'||effect.enhanced)&&effects.get(player)?.serverStart!==effect.start)
+    effects.set(player,{id:effect.id,start,serverStart:effect.start,trail:[],enhanced:effect.enhanced===true,duration:effect.until-effect.start});
 }
 function updatePeer(data,initial=false){
   let player=peers.get(data.id);
@@ -1474,6 +1763,8 @@ function receiveRoomMessage(data){
     return;
   }
   if(data.type==='theme'){applyTheme(data.theme);return;}
+  if(data.special)syncSpecial(data.special);
+  if(data.type==='special'){if(!starSheet.hidden)renderStarShop();return;}
   if(data.type==='wallet'){
     wallet.stars=data.stars;
     updatePower(performance.now());
@@ -1505,7 +1796,7 @@ function receiveRoomMessage(data){
       showNotice('다시 입장해 주세요.');
     }else if(presence==='inside'){void loadChatHistory();}
     if(!starSheet.hidden) renderStarShop();
-    updatePower(performance.now());
+    updatePower(performance.now());maybeOfferSpecial();
     updateCount();
     updateConnection();
     return;
@@ -1528,6 +1819,10 @@ function receiveRoomMessage(data){
     return;
   }
   if(data.id===selfId){
+    if(data.type==='effect'&&data.action!==mine[3]){
+      mine[3]=data.action;poseStart=performance.now();
+      buttons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.action===mine[3])));
+    }
     mine[4]=data.nickname;
     updateNickname();
     syncEffect(mine,data.effect);
@@ -1551,12 +1846,12 @@ enter.addEventListener('click',async()=>{
   const generation=epoch;
   updateConnection();
   try{
-    const {player,stars}=await command({type:'join'});
+    const {player,stars,special:reward}=await command({type:'join'});
     if(generation!==epoch) return;
     spawn=player.position;
     mine[2]=player.shirt;
     mine[4]=player.nickname;
-    wallet.stars=stars;
+    wallet.stars=stars;syncSpecial(reward);
     rememberVisit(roomId,roomTitle);
     for(const player of bubbles.keys()) removeBubble(player);
     startTransition(true);
@@ -1597,6 +1892,7 @@ function setRoom(id,title){
   channel?.close();
   channel=null;
   epoch++;
+  syncSpecial({uses:0,until:0,now:0});
   ready=false;
   joining=false;
   closed=false;

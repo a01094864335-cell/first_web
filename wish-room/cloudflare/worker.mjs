@@ -1,5 +1,5 @@
 import {DurableObject} from 'cloudflare:workers';
-import {actions,effects,themes,centerpieces,publicRoomsQuery} from '../app/rules.mjs';
+import {actions,effects,themes,centerpieces,publicRoomsQuery,specialRewardMs,enhancedEffectMs,specialStatus} from '../app/rules.mjs';
 
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
 const colors=['#ab9ae4','#e99185','#a9cde0','#f2c95e','#a4c180'];
@@ -48,7 +48,7 @@ export default {
   async fetch(request,env){
     try{
       const url=new URL(request.url);
-      if(request.method==='GET'&&url.pathname==='/') return env.ASSETS.fetch(request);
+      if(request.method==='GET'&&(url.pathname==='/'||url.pathname.startsWith('/assets/'))) return env.ASSETS.fetch(request);
       if(request.method==='GET'&&url.pathname==='/healthz'){
         await env.DB.prepare('SELECT id FROM rooms LIMIT 1').first();
         return json({ok:true});
@@ -163,7 +163,7 @@ export class WishRoom extends DurableObject {
         stream.controller=controller;
         this.streams.add(stream);
         this.emit(stream,{type:'snapshot',self:stream.id,title:room.title,theme:room.theme,centerpiece:room.centerpiece,owner:room.owner===visitor.id,
-          closed:!!room.closed,blockedUntil,stars:visitor.stars,scores:scores(room),
+          closed:!!room.closed,blockedUntil,stars:visitor.stars,special:specialStatus(visitor),scores:scores(room),
           players:[...this.players.values()].map(member=>this.publicPlayer(member))});
         stream.heartbeat=setInterval(()=>{
           try{controller.enqueue(encoder.encode(': ping\n\n'));}catch{this.detach(stream);}
@@ -234,11 +234,20 @@ export class WishRoom extends DurableObject {
         this.send({type:'hello',...this.publicPlayer(player)});
       }
       player.chatTabs.add(data.tab);
-      return json({player:this.publicPlayer(player),stars:visitor.stars});
+      return json({player:this.publicPlayer(player),stars:visitor.stars,special:specialStatus(visitor)});
     }
     if(!player) reject(403,'먼저 소원방에 입장해 주세요.');
     if(['chat','history'].includes(data.type)&&!player.chatTabs.has(data.tab)) reject(403,'먼저 소원방에 입장해 주세요.');
-    let tally,stars;
+    if(data.type==='special-reward'){
+      if(!player.chatTabs.has(data.tab)) reject(403,'먼저 소원방에 입장해 주세요.');
+      await db.prepare('UPDATE visitors SET special_until=? WHERE id=? AND special_until<=?').bind(now+specialRewardMs,visitor.id,now).run();
+      const updated=await db.prepare('SELECT effect_uses,special_until FROM visitors WHERE id=?').bind(visitor.id).first();
+      const special=specialStatus(updated,now);
+      this.send({type:'special',special},who);
+      return json({ok:true,special,noAd:true});
+    }
+    let tally,stars,special;
+
     if(data.type==='move'){
       if(!Array.isArray(data.position)||data.position.length!==2||!data.position.every(Number.isFinite)) reject(400,'이동 위치가 올바르지 않아요.');
       player.position=[clamp(data.position[0],.10,.90),clamp(data.position[1],.22,.88)];
@@ -279,16 +288,24 @@ export class WishRoom extends DurableObject {
       player.nickname=nickname;
     }else if(data.type==='effect'){
       const effect=Object.hasOwn(effects,data.message)?effects[data.message]:null;
-      if(!effect||(effect.action&&effect.action!==player.action)) reject(409,'해당 자세에서 쓸 수 있어요.');
+      if(!effect) reject(400,'효과를 확인해 주세요.');
+      if(effect.action&&effect.action!==player.action){
+        const status=await db.prepare('SELECT special_until FROM visitors WHERE id=?').bind(visitor.id).first();
+        if((status?.special_until??0)<=now) reject(409,'해당 자세에서 쓸 수 있어요.');
+      }
       if(player.effect?.until>now) reject(409,'효과가 끝나면 다시 쓸 수 있어요.');
-      const result=await db.prepare('UPDATE visitors SET stars=stars-? WHERE id=? AND stars>=? RETURNING stars')
-        .bind(effect.cost,visitor.id,effect.cost).first();
+      const result=await db.prepare('UPDATE visitors SET stars=stars-CASE WHEN special_until>? THEN 0 ELSE ? END,effect_uses=effect_uses+1 WHERE id=? AND (special_until>? OR stars>=?) RETURNING stars,effect_uses,special_until')
+        .bind(now,effect.cost,visitor.id,now,effect.cost).first();
       if(!result) reject(409,'별이 부족해요.');
       stars=result.stars;
-      player.effect={id:data.message,start:now,until:now+effect.ms};
+      if(effect.action) player.action=effect.action;
+      const enhanced=result.special_until>now;
+      player.effect={id:data.message,start:now,until:now+(enhanced?enhancedEffectMs[data.message]:effect.ms),enhanced};
+      special=specialStatus(result,now);
     }else reject(400,'지원하지 않는 동작이에요.');
-    if(stars!==undefined) this.send({type:'wallet',stars},who);
+    if(stars!==undefined) this.send({type:'wallet',stars,...(special?{special}:{})},who);
     this.send({type:data.type,...this.publicPlayer(player),message:data.message,...(tally?{scores:tally}:{})});
-    return json({ok:true,...(stars!==undefined?{stars}:{})});
+    return json({ok:true,...(stars!==undefined?{stars}:{}),...(special?{special}:{})});
   }
 }
+

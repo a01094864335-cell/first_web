@@ -40,3 +40,8 @@ Cloudflare 대시보드의 Workers & Pages에서 기존 `first_web` 저장소를
 배포 권한에 Workers Scripts Edit와 D1 Edit가 필요합니다. 계정의 기존 `wish-room` DB를 재사용하며, 없으면 생성합니다. 다른 이름의 기존 DB를 사용하려면 빌드 환경에 `WISH_D1_DATABASE_ID`를 지정하세요. 공개 주소는 Workers Builds의 실행 결과에 표시됩니다. 계정의 workers.dev 서브도메인이 활성화되어 있어야 합니다.
 
 `bash deploy.sh --dry-run`은 파일 패키징만 확인하며 운영 리소스를 변경하지 않습니다.
+
+
+### Special effects
+
+The glass dock's **별 효과** panel includes the original ad-entry and special-effect flow. There is currently no rewarded video provider: the unavailable-ad prompt offers the existing one-minute complimentary preview. During that minute, ten enhanced effects are free, with the timer, use count, and charges decided by the server. The artwork is served from `/assets/`. The additive `0007_special_effects.sql` migration is required; the local session's unrelated chat-retention migration is not included.
