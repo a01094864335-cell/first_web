@@ -5,6 +5,8 @@ cd "$(dirname "$0")"
 wrangler() { npx --yes wrangler@4.170.0 "$@"; }
 mkdir -p public
 cp ../app/index.html public/index.html
+mkdir -p public/assets
+cp ../app/assets/* public/assets/
 
 if [[ "${1:-}" == "--dry-run" ]]; then
   wrangler deploy --dry-run
@@ -45,3 +47,4 @@ trap 'rm -f "$config"' EXIT
 sed "s/00000000-0000-0000-0000-000000000000/${database_id}/" wrangler.toml > "$config"
 wrangler d1 migrations apply wish-room --config "$config" --remote
 wrangler deploy --config "$config"
+

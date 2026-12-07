@@ -1,9 +1,9 @@
 import {createServer} from 'node:http';
 import {randomUUID} from 'node:crypto';
-import {readFileSync,mkdirSync} from 'node:fs';
+import {readFileSync,mkdirSync,readdirSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {actions,effects,themes,centerpieces,publicRoomsQuery} from './rules.mjs';
+import {actions,effects,themes,centerpieces,publicRoomsQuery,specialRewardMs,enhancedEffectMs,specialStatus} from './rules.mjs';
 
 const filename=process.env.WISH_DB||resolve('data/wish-room.sqlite');
 if(filename!==':memory:') mkdirSync(dirname(filename),{recursive:true});
@@ -33,7 +33,12 @@ CREATE INDEX IF NOT EXISTS room_chat_recent ON room_chat(room,seq DESC);
 const roomColumns=db.prepare('PRAGMA table_info(rooms)').all();
 if(!roomColumns.some(column=>column.name==='centerpiece')) db.exec("ALTER TABLE rooms ADD COLUMN centerpiece TEXT NOT NULL DEFAULT 'none'");
 if(!roomColumns.some(column=>column.name==='listed')) db.exec("ALTER TABLE rooms ADD COLUMN listed INTEGER NOT NULL DEFAULT 0");
+const visitorColumns=db.prepare('PRAGMA table_info(visitors)').all();
+for(const name of ['effect_uses','special_until']){
+  if(!visitorColumns.some(column=>column.name===name)) db.exec(`ALTER TABLE visitors ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`);
+}
 const page=readFileSync(new URL('./index.html',import.meta.url));
+const staticAssets=new Map(readdirSync(new URL('./assets/',import.meta.url)).map(name=>['/assets/'+name,{data:readFileSync(new URL('./assets/'+name,import.meta.url)),type:name.endsWith('.webp')?'image/webp':name.endsWith('.json')?'application/json':'text/javascript; charset=utf-8'}]));
 const activeRooms=new Map();
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
 const colors=['#ab9ae4','#e99185','#a9cde0','#f2c95e','#a4c180'];
@@ -126,6 +131,10 @@ const server=createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'});
       return res.end(page);
     }
+    if(req.method==='GET'&&staticAssets.has(url.pathname)){
+      const file=staticAssets.get(url.pathname);
+      res.writeHead(200,{'Content-Type':file.type,'Cache-Control':'no-cache'});return res.end(file.data);
+    }
     if(req.method==='GET'&&url.pathname==='/api/rooms') return json(res,200,{rooms:db.prepare(publicRoomsQuery).all()});
     const route=url.pathname.match(/^\/api\/rooms(?:\/([a-f\d-]{36})(?:\/(events|command))?)?$/);
     if(!route) return json(res,404,{error:'페이지를 찾을 수 없어요.'});
@@ -153,7 +162,7 @@ const server=createServer(async(req,res)=>{
         startStarClock(player,visitor);
       }
       emit(res,{type:'snapshot',self:visitor.player,title:room.title,theme:room.theme,centerpiece:room.centerpiece,owner:room.owner===visitor.id,closed:!!room.closed,
-        blockedUntil:kickUntil(id,visitor.player),stars:wallet(visitor),scores:records(room),players:[...live.players.values()].map(publicPlayer)});
+        blockedUntil:kickUntil(id,visitor.player),stars:wallet(visitor),special:specialStatus(getVisitor(visitor.id)),scores:records(room),players:[...live.players.values()].map(publicPlayer)});
       const heartbeat=setInterval(()=>res.write(': ping\n\n'),12000);
       res.on('close',()=>{
         clearInterval(heartbeat);
@@ -221,10 +230,17 @@ const server=createServer(async(req,res)=>{
         broadcast(live,{type:'hello',...publicPlayer(player)});
       }
       player.chatTabs.add(data.tab);
-      return json(res,200,{player:publicPlayer(player),stars:wallet(visitor)});
+      return json(res,200,{player:publicPlayer(player),stars:wallet(visitor),special:specialStatus(getVisitor(visitor.id))});
     }
     if(!player) fail(403,'먼저 소원방에 입장해 주세요.');
     if(['chat','history'].includes(data.type)&&!player.chatTabs.has(data.tab)) fail(403,'먼저 소원방에 입장해 주세요.');
+    if(data.type==='special-reward'){
+      if(!player.chatTabs.has(data.tab)) fail(403,'먼저 소원방에 입장해 주세요.');
+      db.prepare('UPDATE visitors SET special_until=? WHERE id=? AND special_until<=?').run(now+specialRewardMs,visitor.id,now);
+      const special=specialStatus(getVisitor(visitor.id),now);
+      for(const active of activeRooms.values()) for(const stream of active.streams) if(stream.id===playerId) emit(stream.res,{type:'special',special});
+      return json(res,200,{ok:true,special,noAd:true});
+    }
     let response={ok:true};
     if(data.type==='move'){
       if(!Array.isArray(data.position)||data.position.length!==2||!data.position.every(Number.isFinite)) fail(400,'이동 위치가 올바르지 않아요.');
@@ -268,11 +284,15 @@ const server=createServer(async(req,res)=>{
       db.prepare('UPDATE visitors SET nickname=? WHERE id=?').run(player.nickname,visitor.id);
     }else if(data.type==='effect'){
       const effect=Object.hasOwn(effects,data.message)?effects[data.message]:null;
-      if(!effect||(effect.action&&effect.action!==player.action)) fail(409,'해당 자세에서 쓸 수 있어요.');
+      if(!effect) fail(400,'효과를 확인해 주세요.');
+      if(effect.action&&effect.action!==player.action&&getVisitor(visitor.id).special_until<=now) fail(409,'해당 자세에서 쓸 수 있어요.');
       if(player.effect?.until>now) fail(409,'효과가 끝나면 다시 쓸 수 있어요.');
-      const spent=db.prepare('UPDATE visitors SET stars=stars-? WHERE id=? AND stars>=?').run(effect.cost,visitor.id,effect.cost).changes;
-      if(!spent) fail(409,'별이 부족해요.');
-      player.effect={id:data.message,start:now,until:now+effect.ms};
+      const updated=db.prepare('UPDATE visitors SET stars=stars-CASE WHEN special_until>? THEN 0 ELSE ? END,effect_uses=effect_uses+1 WHERE id=? AND (special_until>? OR stars>=?) RETURNING *').get(now,effect.cost,visitor.id,now,effect.cost);
+      if(!updated) fail(409,'별이 부족해요.');
+      const enhanced=updated.special_until>now;
+      if(effect.action) player.action=effect.action;
+      player.effect={id:data.message,start:now,until:now+(enhanced?enhancedEffectMs[data.message]:effect.ms),enhanced};
+      response.special=specialStatus(updated,now);
       response.stars=notifyWallet(visitor);
     }else fail(400,'지원하지 않는 동작이에요.');
     broadcast(live,{type:data.type,...publicPlayer(player),message:data.message,
@@ -287,3 +307,4 @@ const server=createServer(async(req,res)=>{
 server.listen(Number(process.env.PORT||3000),process.env.HOST||'0.0.0.0',()=>{
   console.log('Wish room listening on '+server.address().port);
 });
+
