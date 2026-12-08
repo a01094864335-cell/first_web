@@ -177,6 +177,7 @@ header h1{overflow-wrap:anywhere}
 .star-balance,.star-error{font-size:11px;margin:1px 5px 5px}.star-error{color:#8c3929}
 .star-items{display:grid;gap:2px}
 .star-items button{min-height:34px;display:flex;align-items:center;gap:4px;padding:1px 5px;text-align:left;font-size:12px;border:0;background:#f1f3e9;border-radius:8px}
+.star-items button[data-pending=true]{outline:2px solid #c39a51;background:#fff2ca}
 .star-items button:disabled{color:#676073;background:#f0ebe7}
 .star-items button:disabled .wish-icon{opacity:.55}
 .star-items .wish-icon{width:28px;height:28px}
@@ -298,7 +299,7 @@ header h1{overflow-wrap:anywhere}
 <p class="special-error" role="status" hidden></p>
 <button class="special-watch" type="button">광고 보고 1분 받기</button><button class="special-later" type="button">나중에 할게요</button>
 </dialog>
-<script src="/assets/motion-art.js"></script>
+<script src="/assets/motion-art.js?v=2"></script>
 <script>
 const motionArt=window.WishMotionArt.create(()=>requestRoomFrame());
 const homeUrl=new URL(location.href);
@@ -558,7 +559,7 @@ function finishTransition(entering,ms){
   else clearChat();
   canvas.tabIndex=entering?0:-1;
   canvas.parentElement.classList.toggle('in-room',entering);
-  if(!entering){specialSheet.close();clearTimeout(specialOfferTimer);specialOfferTimer=undefined;destinations.delete(mine);boosts.delete(mine);effects.delete(mine);setStarOpen(false);}
+  if(!entering){pendingEffect=null;effectFeedbackAt=-Infinity;specialSheet.close();clearTimeout(specialOfferTimer);specialOfferTimer=undefined;destinations.delete(mine);boosts.delete(mine);effects.delete(mine);setStarOpen(false);}
   updateCount();
   leave.hidden=!entering;
   enter.disabled=false;
@@ -810,20 +811,43 @@ function renderStarShop(){
     const id=button.dataset.effect;
     const effect=catalog[id];
     const enhanced=specialActive();
-    button.querySelector('.cost').textContent=enhanced?'무료':effect.cost+' 별';
-    button.disabled=spendingStar||!ready||Boolean(activeStarEffect(now))
+    const pending=pendingEffect?.id===id;
+    button.dataset.pending=String(pending);
+    button.querySelector('.cost').textContent=pending?'발동 중…':enhanced?'무료':effect.cost+' 별';
+    button.disabled=Boolean(pendingEffect)||!ready||Boolean(activeStarEffect(now))
       ||(!enhanced&&(wallet.stars<effect.cost||(effect.action&&effect.action!==mine[3])))
       ||(id==='giant'&&now-(boosts.get(mine)??-Infinity)<boostDuration);
   }
 }
+let pendingEffect=null;
+let effectFeedbackAt=-Infinity;
+let lastOwnEffectStart=-Infinity;
 async function useStarEffect(id){
+  const selection={id};
+  pendingEffect=selection;
+  effectFeedbackAt=performance.now();
+  starError.hidden=true;
+  renderStarShop();
+  requestRoomFrame();
+  if(specialActive()) motionArt.prepare(mine[2],id);
   try{
     const result=await command({type:'effect',message:id});
-    syncSpecial(result.special);maybeOfferSpecial();
-    return true;
-  }catch(error){starError.textContent=error.message;starError.hidden=false;return false;}
+    if(pendingEffect!==selection||presence!=='inside') return;
+    applyOwnEffect(result.action,result.effect);
+    syncSpecial(result.special);
+    maybeOfferSpecial();
+    if(!starSheet.hidden) setStarOpen(false,true);
+  }catch(error){
+    if(pendingEffect!==selection) return;
+    starError.textContent=error.message;
+    starError.hidden=false;
+  }finally{
+    if(pendingEffect===selection){
+      pendingEffect=null;
+      if(!starSheet.hidden) renderStarShop();
+    }
+  }
 }
-let spendingStar=false;
 function setStarOpen(open,focus=false){
   starSheet.hidden=!open;
   grow.setAttribute('aria-expanded',String(open));
@@ -843,15 +867,8 @@ for(const [index,[id,effect]] of Object.entries(catalog).entries()){
   price.textContent=effect.cost+' 별';
   button.title=effect.description;
   button.append(icon,document.createTextNode(effect.name),price);
-  button.addEventListener('click',async()=>{
-    if(spendingStar||presence!=='inside') return;
-    const generation=epoch;
-    spendingStar=true;
-    renderStarShop();
-    const played=await useStarEffect(id);
-    spendingStar=false;
-    if(generation===epoch&&played&&!starSheet.hidden) setStarOpen(false,true);
-    if(!starSheet.hidden) renderStarShop();
+  button.addEventListener('click',()=>{
+    if(!pendingEffect&&presence==='inside') void useStarEffect(id);
   });
   effectItems.append(button);
 }
@@ -861,6 +878,7 @@ grow.addEventListener('click',()=>{
   starError.hidden=true;
   renderStarShop();
   setStarOpen(true);
+  motionArt.prepare(mine[2]);
   starSheet.querySelector('.close-stars').focus({preventScroll:true});
 });
 document.querySelector('.close-stars').addEventListener('click',()=>setStarOpen(false,true));
@@ -1400,6 +1418,8 @@ function draw(ms){
   drawCenterpiece(w,h,s);
   drawBoostEffects(ms,w,h,s);
   ownHit=null;
+  const feedback=ms-effectFeedbackAt;
+  const showFeedback=presence==='inside'&&!reducedMotion.matches&&feedback>=0&&feedback<320;
   const crowd=[mine,...peers.values()].sort((a,b)=>a[1]-b[1]);
   for(const player of crowd){
     const [x,y]=player;
@@ -1408,6 +1428,16 @@ function draw(ms){
       continue;
     }
     const [px,py,scale]=placement(player,ms,w,h,s);
+    if(player===mine&&showFeedback){
+      const progress=feedback/320;
+      ctx.save();
+      ctx.globalAlpha=1-progress;
+      ctx.strokeStyle='#c58a42';
+      ctx.lineWidth=2;
+      ctx.beginPath();
+      ctx.ellipse(px,py+19*s,(20+17*progress)*s,(6+5*progress)*s,0,0,Math.PI*2);
+      ctx.stroke();ctx.restore();
+    }
     paintEffect(player,px,py,s,ms,t);
     character(px,py,s,player,t,scale);
     const effect=(ms-(demoEffects.get(player)??-Infinity))/680;
@@ -1441,7 +1471,7 @@ function draw(ms){
   let due=nextPoseChange;
   for(const bubble of bubbles.values()) due=Math.min(due,bubble.expires);
   const transition=presence==='entering'||presence==='leaving';
-  const motion=transition||destinations.size||(!reducedMotion.matches&&(demoEffects.size||taps.length||effects.size));
+  const motion=transition||destinations.size||showFeedback||(!reducedMotion.matches&&(demoEffects.size||taps.length||effects.size));
   for(const start of boosts.values()){
     const age=ms-start;
     due=Math.min(due,start+boostDuration);
@@ -1791,6 +1821,17 @@ function syncEffect(player,effect){
   if((effect.id!=='giant'||effect.enhanced)&&effects.get(player)?.serverStart!==effect.start)
     effects.set(player,{id:effect.id,start,serverStart:effect.start,trail:[],enhanced:effect.enhanced===true,duration:effect.until-effect.start});
 }
+function applyOwnEffect(action,effect){
+  if(!effect||effect.until<=Date.now()||effect.start<=lastOwnEffectStart) return;
+  lastOwnEffectStart=effect.start;
+  if(action&&action!==mine[3]){
+    mine[3]=action;
+    poseStart=performance.now();
+    buttons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.action===mine[3])));
+  }
+  syncEffect(mine,effect);
+  requestRoomFrame();
+}
 function updatePeer(data,initial=false){
   let player=peers.get(data.id);
   if(!player){
@@ -1885,13 +1926,10 @@ function receiveRoomMessage(data){
     return;
   }
   if(data.id===selfId){
-    if(data.type==='effect'&&data.action!==mine[3]){
-      mine[3]=data.action;poseStart=performance.now();
-      buttons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.action===mine[3])));
-    }
     mine[4]=data.nickname;
     updateNickname();
-    syncEffect(mine,data.effect);
+    if(data.type==='effect') applyOwnEffect(data.action,data.effect);
+    else syncEffect(mine,data.effect);
     return;
   }
   const player=updatePeer(data);
@@ -1979,6 +2017,9 @@ function setRoom(id,title){
   roomTitle=wish;
   roomScores=emptyScores();
   effects.clear();
+  pendingEffect=null;
+  lastOwnEffectStart=-Infinity;
+  effectFeedbackAt=-Infinity;
   notice.hidden=true;
   clearTimeout(noticeTimer);
   document.querySelector('.home').hidden=Boolean(id);

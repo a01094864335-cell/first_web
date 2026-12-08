@@ -291,9 +291,12 @@ const server=createServer(async(req,res)=>{
       if(!updated) fail(409,'별이 부족해요.');
       const enhanced=updated.special_until>now;
       if(effect.action) player.action=effect.action;
-      player.effect={id:data.message,start:now,until:now+(enhanced?enhancedEffectMs[data.message]:effect.ms),enhanced};
+      const start=Date.now();
+      player.effect={id:data.message,start,until:start+(enhanced?enhancedEffectMs[data.message]:effect.ms),enhanced};
       response.special=specialStatus(updated,now);
       response.stars=notifyWallet(visitor);
+      response.effect=player.effect;
+      response.action=player.action;
     }else fail(400,'지원하지 않는 동작이에요.');
     broadcast(live,{type:data.type,...publicPlayer(player),message:data.message,
       ...(data.type==='tap'?{scores:records(getRoom(id))}:{})});
