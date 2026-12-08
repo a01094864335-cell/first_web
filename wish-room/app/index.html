@@ -474,10 +474,23 @@ function moveTo(x,y){
   const target=destinations.get(mine);
   void command({type:'move',position:target}).catch(report);
 }
+let ownHit=null;
+let measuredNickname='', measuredNicknameWidth=0;
+function hitOwnCharacter(x,y){
+  if(!ownHit) return false;
+  const {left,right,top,bottom,labelLeft,labelRight,labelTop,labelBottom}=ownHit;
+  return (x>=left&&x<=right&&y>=top&&y<=bottom)||
+    (x>=labelLeft&&x<=labelRight&&y>=labelTop&&y<=labelBottom);
+}
 canvas.addEventListener('click',event=>{
   if(presence!=='inside') return;
   const rect=canvas.getBoundingClientRect();
-  moveTo((event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height);
+  const x=event.clientX-rect.left,y=event.clientY-rect.top;
+  if(hitOwnCharacter(x,y)){
+    openNickname();
+    return;
+  }
+  moveTo(x/rect.width,y/rect.height);
   canvas.focus({preventScroll:true});
 });
 canvas.addEventListener('keydown',event=>{
@@ -1183,7 +1196,18 @@ function character(x,y,s,player,t,scale=1,clone=false){
     ctx.font='bold 11px system-ui';
     ctx.fillStyle=currentTheme==='night'?'#fff3d8':ink;
     ctx.textAlign='center';
-    ctx.fillText(player===mine?'나':player[4],0,34);
+    if(player===mine){
+      const label=player[4]?'나 ・ '+player[4]:'나';
+      if(label!==measuredNickname){
+        measuredNickname=label;
+        measuredNicknameWidth=Math.min(150,ctx.measureText(label).width);
+      }
+      ctx.fillText(label,0,34,150);
+      const bodyWidth=(32*scale+3)*s;
+      const labelWidth=(measuredNicknameWidth/2+5)*s;
+      ownHit={left:x-bodyWidth,right:x+bodyWidth,top:y+(17-66*scale)*s,bottom:y+24*s,
+        labelLeft:x-labelWidth,labelRight:x+labelWidth,labelTop:y+24*s,labelBottom:y+39*s};
+    }else ctx.fillText(player[4],0,34);
   }
   ctx.restore();
 }
@@ -1375,6 +1399,7 @@ function draw(ms){
   drawScenery(currentTheme,w,h);
   drawCenterpiece(w,h,s);
   drawBoostEffects(ms,w,h,s);
+  ownHit=null;
   const crowd=[mine,...peers.values()].sort((a,b)=>a[1]-b[1]);
   for(const player of crowd){
     const [x,y]=player;
@@ -1586,11 +1611,13 @@ const nicknameSheet=document.querySelector('.nickname-sheet');
 const nicknameShortcut=document.querySelector('.nickname-shortcut');
 const nicknameError=document.querySelector('.nickname-error');
 function updateNickname(){nicknameShortcut.textContent=mine[4]||'닉네임';}
-nicknameShortcut.addEventListener('click',()=>{
+function openNickname(){
+  if(presence!=='inside'||nicknameSheet.open) return;
   nicknameInput.value=mine[4]||'';
   nicknameError.hidden=true;
   nicknameSheet.showModal();
-});
+}
+nicknameShortcut.addEventListener('click',openNickname);
 document.querySelector('.close-nickname').addEventListener('click',()=>nicknameSheet.close());
 const muted=new Set();
 const themeNames={paper:'메모지',grass:'잔디마당',sunset:'노을 모래밭',night:'별밤 광장'};
@@ -1947,6 +1974,7 @@ function setRoom(id,title){
   destinations.clear();
   boosts.clear();
   demoEffects.clear();
+  ownHit=null;
   roomId=id;
   roomTitle=wish;
   roomScores=emptyScores();
