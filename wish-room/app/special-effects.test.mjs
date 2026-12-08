@@ -28,6 +28,8 @@ test('special rewards last one minute, never stack and are enforced by the serve
   assert.equal((await command({type:'effect',message:'invalid'})).status,400);
   let result=await command({type:'effect',message:'hearts',enhanced:true});
   assert.equal(result.data.stars,2);assert.equal(result.data.special.uses,1);
+  assert.equal(result.data.effect.id,'hearts');
+  assert.equal(result.data.effect.enhanced,false);
   assert.equal((await command({type:'effect',message:'hearts'})).status,409);
   assert.equal(db.prepare('SELECT effect_uses FROM visitors WHERE id=?').get(visitor).effect_uses,1);
   const reward=(await command({type:'special-reward'})).data;
@@ -43,6 +45,8 @@ test('special rewards last one minute, never stack and are enforced by the serve
    const text=new TextDecoder().decode((await snapshot.body.getReader().read()).value);
    const state=JSON.parse(text.split('\n').find(line=>line.startsWith('data: ')).slice(6));
    const effect=state.players[0].effect;
+   assert.deepEqual(result.data.effect,effect);
+   assert.equal(result.data.action,'bow');
    assert.equal(effect.enhanced,true);assert.equal(effect.until-effect.start,enhancedEffectMs.wave);
   }finally{observer.abort();}
   await delay(enhancedEffectMs.wave+50);
