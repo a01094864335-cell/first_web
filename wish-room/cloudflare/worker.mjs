@@ -300,12 +300,14 @@ export class WishRoom extends DurableObject {
       stars=result.stars;
       if(effect.action) player.action=effect.action;
       const enhanced=result.special_until>now;
-      player.effect={id:data.message,start:now,until:now+(enhanced?enhancedEffectMs[data.message]:effect.ms),enhanced};
+      const start=Date.now();
+      player.effect={id:data.message,start,until:start+(enhanced?enhancedEffectMs[data.message]:effect.ms),enhanced};
       special=specialStatus(result,now);
     }else reject(400,'지원하지 않는 동작이에요.');
     if(stars!==undefined) this.send({type:'wallet',stars,...(special?{special}:{})},who);
     this.send({type:data.type,...this.publicPlayer(player),message:data.message,...(tally?{scores:tally}:{})});
-    return json({ok:true,...(stars!==undefined?{stars}:{}),...(special?{special}:{})});
+    return json({ok:true,...(stars!==undefined?{stars}:{}),...(special?{special}:{}),
+      ...(data.type==='effect'?{effect:player.effect,action:player.action}:{})});
   }
 }
 
