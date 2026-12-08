@@ -176,6 +176,14 @@ header h1{overflow-wrap:anywhere}
 @media(min-width:540px){.room{height:min(830px,calc(var(--room-height,100dvh) - 30px))}}
 @media(max-height:520px){.controls{padding-block:4px}.controls>button{min-height:46px}.controls .wish-icon{width:25px;height:25px}.chat-feed{--chat-row:21px}}
 @media(prefers-reduced-motion:reduce){.star-sheet{animation:none}}
+/* Mobile browsers can pan the visual viewport when focusing an input.
+   Move the room with that viewport rather than shrinking it from page top. */
+.room.chat-keyboard{
+  position:fixed;inset:var(--chat-viewport-top,0px) 0 auto;margin:0 auto;
+  height:var(--room-height,100dvh);max-height:none
+}
+.room.chat-keyboard .chat{padding-bottom:4px}
+
 .special-sheet{margin:auto;width:calc(100% - 28px);max-width:400px;border-radius:20px;padding:22px;background:#fff8e9;max-height:calc(100dvh - 32px);overflow:auto}
 .special-eyebrow{color:#957044;font-size:11px;font-weight:800;margin:0 0 8px}
 .special-sheet h2{font-size:24px;margin:0 0 10px;letter-spacing:-.04em}
@@ -493,10 +501,6 @@ const enter = document.querySelector('.enter');
 const leave = document.querySelector('.leave');
 const controls = document.querySelector('.controls');
 const roomMenu = document.querySelector('.room-menu');
-const syncRoomHeight=()=>document.documentElement.style.setProperty('--room-height',Math.floor(window.visualViewport?.height||window.innerHeight)+'px');
-syncRoomHeight();
-window.visualViewport?.addEventListener('resize',syncRoomHeight);
-window.addEventListener('resize',syncRoomHeight);
 roomMenu.querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>{roomMenu.open=false;}));
 document.addEventListener('pointerdown',event=>{
   if(!roomMenu.contains(event.target)) roomMenu.open=false;
@@ -1430,6 +1434,32 @@ function rank(){
 const buttons=[...document.querySelectorAll('[data-action]')];
 const chat=document.querySelector('.chat');
 const chatInput=chat.querySelector('input');
+const roomView=chat.closest('.room');
+const visualViewport=window.visualViewport;
+const touchLayout=window.matchMedia('(max-width:539px), (hover:none) and (pointer:coarse)');
+let restHeight=0, lastLayoutWidth=0, keyboardOpen=false;
+function syncRoomViewport(){
+  const height=visualViewport?.height||window.innerHeight;
+  const layoutWidth=document.documentElement.clientWidth;
+  const composing=document.activeElement===chatInput&&!chat.hidden&&!roomView.hidden;
+  if(layoutWidth!==lastLayoutWidth){
+    restHeight=0;
+    lastLayoutWidth=layoutWidth;
+  }
+  const obscured=Math.max(window.innerHeight,restHeight)-height;
+  keyboardOpen=touchLayout.matches&&!roomView.hidden&&(composing||keyboardOpen)
+    && Math.abs((visualViewport?.scale||1)-1)<.02 && obscured>80;
+  if(!composing&&!keyboardOpen) restHeight=height;
+  roomView.classList.toggle('chat-keyboard',keyboardOpen);
+  roomView.style.setProperty('--chat-viewport-top',keyboardOpen ? (visualViewport?.offsetTop||0)+'px' : '0px');
+  roomView.style.setProperty('--room-height',height+'px');
+}
+syncRoomViewport();
+visualViewport?.addEventListener('resize',syncRoomViewport);
+visualViewport?.addEventListener('scroll',syncRoomViewport);
+window.addEventListener('resize',syncRoomViewport);
+chatInput.addEventListener('focus',syncRoomViewport);
+chatInput.addEventListener('blur',()=>requestAnimationFrame(syncRoomViewport));
 const chatSend=chat.querySelector('[type=submit]');
 const chatFeed=document.querySelector('.chat-feed');
 const chatList=document.querySelector('.chat-list');
