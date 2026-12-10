@@ -4,7 +4,7 @@
 
 ## 계정에서 할 일
 
-- [ ] Cloudflare Registrar에서 `wishroom.io`를 검색한다. 등록 가능 여부, 첫해·갱신 가격, 자동 갱신 설정을 확인한 뒤 계정 소유자가 구매한다. 사용 중이라면 다른 이름을 정해 같은 절차로 확인한다. [Cloudflare Registrar](https://www.cloudflare.com/products/registrar/)
+- [ ] Cloudflare Registrar에서 `wishroom.io`를 검색한다. 등록 가능 여부, 첫해·갱신 가격, 자동 갱신 설정을 확인한 뒤 계정 소유자가 구매한다. 사용 중이라면 다른 이름을 정해 같은 절차로 확인한다. [Cloudflare 도메인 등록 화면](https://dash.cloudflare.com/?to=/:account/domains/register)
 - [ ] 등록한 도메인이 `wish-room` Worker를 운영하는 Cloudflare 계정에 표시되고, DNS 존 상태가 **Active**인지 확인한다. 다른 등록기관에서 구매했다면 Cloudflare에 도메인을 추가하고 등록기관에서 네임서버를 설정한다. [Cloudflare 도메인 연결](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/)
 - [ ] Workers & Pages → `wish-room` → Settings → Domains & Routes → Add → Custom Domain에서 등록한 도메인을 연결한다. HTTPS가 활성화될 때까지 기다린다. 기존 Worker와 운영 D1을 재사용한다. [Worker Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
 
@@ -32,3 +32,14 @@ git switch --track origin/codex/wish-room-domain-handoff
 ```
 
 서버·D1 로컬 실행은 [Cloudflare 배포 문서](README.md)를 따른다. 운영 계정 인증과 도메인 구매는 Cloudflare 화면에서 진행하고 인증 정보는 GitHub나 커밋에 올리지 않는다.
+
+## 연결 직후 터미널에서 확인
+
+등록과 연결을 끝낸 뒤 새 주소로 바꿔 아래 명령을 실행한다.
+
+```bash
+curl -fsS https://wishroom.io/healthz
+curl -fsS https://wish-room.cafe-admin.workers.dev/healthz
+```
+
+양쪽에서 `{"ok":true}`가 보여야 한다. 실제 두 익명 세션의 검증은 `wish-room/cloudflare`에서 `WISH_TEST_ORIGIN=https://wishroom.io node smoke-test.mjs`로 실행할 수 있다. 이 검증은 운영 DB에 테스트용 방과 익명 참가자를 생성하므로 운영에서 사용할 때는 이를 감안한다.
