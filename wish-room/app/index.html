@@ -87,7 +87,20 @@ header h1{overflow-wrap:anywhere}
 .nickname-preview{display:grid;justify-items:center;gap:4px;margin:12px 0;padding:12px;background:#e9eddf;border-radius:16px}
 .nickname-preview canvas{position:static;width:100px;height:66px}
 .nickname-preview span{padding:4px 10px;background:#fffaf0;border-radius:999px;font-size:13px;font-weight:800;overflow-wrap:anywhere}
-.nickname-form .sheet-actions button:first-child{background:#963e32;color:#fffaf0}
+.nickname-sheet{padding:20px;background:#fff7e9;border-color:#786655;box-shadow:0 16px 44px #30211640}
+.nickname-form h2{margin:0;text-align:center;font-size:22px;color:#392820}
+.nickname-form .nickname-preview{position:relative;isolation:isolate;gap:5px;padding:8px 12px 14px;
+  border:1px solid #d5dbc5;background:radial-gradient(ellipse at 50% 75%,#f5f2de 0 33%,#e9eddf 65%);}
+.nickname-form .nickname-preview::before{content:'';position:absolute;z-index:-1;top:65%;left:50%;
+  width:110px;height:18px;border-radius:50%;background:#cbd2b081;transform:translate(-50%,-50%)}
+.nickname-sparkle{position:absolute;color:#987746;font-size:17px;line-height:1}
+.nickname-sparkle:nth-child(1){left:24%;top:31%}
+.nickname-sparkle:nth-child(2){right:23%;top:18%;font-size:13px}
+.nickname-form .nickname-preview canvas{width:144px;height:112px}
+.nickname-form .nickname-preview span{border:1px solid #d8c6ad;background:#fff9ec}
+.nickname-form input{border-color:#aa9380}
+.nickname-form .sheet-actions button{min-height:44px;border-color:#ab9581}
+.nickname-form .sheet-actions button:first-child{flex:1.7;background:#a14337;border-color:#86372e;color:#fffaf0}
 .nickname-shortcut{max-width:145px;overflow:hidden;text-overflow:ellipsis}
 .chat-failure{margin:0 12px 8px;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#792f22;font-size:12px}
 .chat-failure button{padding:5px 8px;white-space:nowrap}
@@ -129,6 +142,7 @@ header h1{overflow-wrap:anywhere}
 .room h1{font-size:clamp(15px,4.3vw,18px);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .room-home{font-size:25px;padding:4px 3px;line-height:1}
 .room-state{flex-wrap:nowrap}
+.room-state .invite{flex:none;width:44px;height:40px;display:grid;place-items:center;padding:0;border:1px solid #d3c8b2;color:#504538}
 .room-menu summary{cursor:pointer;list-style:none;min-width:44px;min-height:40px;display:grid;place-items:center;border:1px solid #d3c8b2;
  border-radius:12px;background:#fffaf0;font-weight:900;letter-spacing:.12em}
 .room-menu summary::-webkit-details-marker{display:none}
@@ -247,7 +261,9 @@ header h1{overflow-wrap:anywhere}
 
 </dialog>
 <main class="room" hidden>
-<header><div><a class="room-home" aria-label="소원방 홈">‹</a><h1 class="wish-title"></h1></div><div class="room-state"><span class="count">0명 접속</span><details class="room-menu"><summary aria-label="방 메뉴">•••</summary><div class="room-menu-panel"><button class="members" type="button">참가자</button><button class="decorate" type="button" hidden>꾸미기</button><button class="invite" type="button">초대</button><button class="nickname-shortcut" type="button" hidden>닉네임</button><button class="leave" hidden>나가기 ↗</button>
+<header><div><a class="room-home" aria-label="소원방 홈">‹</a><h1 class="wish-title"></h1></div><div class="room-state"><span class="count">0명 접속</span><button class="invite" type="button" aria-label="방 링크 공유" aria-haspopup="dialog">
+<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M7 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2"/></svg>
+</button><details class="room-menu"><summary aria-label="방 메뉴">•••</summary><div class="room-menu-panel"><button class="members" type="button">참가자</button><button class="decorate" type="button" hidden>꾸미기</button><button class="nickname-shortcut" type="button" hidden>닉네임</button><button class="leave" hidden>나가기 ↗</button>
 <aside class="bulletin" aria-label="소원방 속보">
 <span class="bulletin-label">● 속보</span>
 <div class="bulletin-window" tabindex="0" aria-label="흐르는 방 정보">
@@ -290,7 +306,17 @@ header h1{overflow-wrap:anywhere}
 <div class="sheet-actions"><button class="close-members" type="button">닫기</button><button class="close-room" type="button" hidden>방 닫기</button></div>
 </dialog>
 <dialog class="nickname-sheet" aria-labelledby="nickname-title">
-<form class="nickname-form"><h2 id="nickname-title">닉네임 바꾸기</h2><div class="nickname-preview"><canvas width="100" height="66" aria-hidden="true"></canvas><span>나</span></div><label>내 닉네임<input name="nickname" maxlength="16" required></label><p class="nickname-error" role="status" hidden></p><div class="sheet-actions"><button>저장</button><button class="close-nickname" type="button">닫기</button></div></form>
+<form class="nickname-form">
+<h2 id="nickname-title">닉네임 바꾸기</h2>
+<div class="nickname-preview">
+<i class="nickname-sparkle" aria-hidden="true">✦</i><i class="nickname-sparkle" aria-hidden="true">✧</i>
+<canvas width="288" height="224" aria-hidden="true"></canvas>
+<span>나</span>
+</div>
+<label>내 닉네임<input name="nickname" maxlength="16" required></label>
+<p class="nickname-error" role="status" hidden></p>
+<div class="sheet-actions"><button>저장</button><button class="close-nickname" type="button">닫기</button></div>
+</form>
 </dialog>
 <dialog class="theme-sheet">
 <h2>방 꾸미기</h2>
@@ -451,6 +477,7 @@ const inviteSheet=document.querySelector('.invite-sheet');
 const inviteInput=document.querySelector('.invite-url');
 const copyNote=document.querySelector('.copy-note');
 document.querySelector('.invite').addEventListener('click',()=>{
+  roomMenu.open=false;
   inviteInput.value=roomUrl(roomId,roomTitle);
   copyNote.textContent='';
   inviteSheet.showModal();
@@ -1701,8 +1728,10 @@ function renderNicknamePreview(form){
   label.textContent=selfLabel(form.elements.nickname.value.trim());
   if(!atlas.naturalWidth) return;
   const context=preview.getContext('2d');
-  context.clearRect(0,0,100,66);
-  context.drawImage(tintedAtlas(mine[2]),150,600,150,150,10,-7,80,80);
+  const {width,height}=preview;
+  const size=width*.8;
+  context.clearRect(0,0,width,height);
+  context.drawImage(tintedAtlas(mine[2]),150,600,150,150,(width-size)/2,(height-size)/2,size,size);
 }
 for(const form of [createForm,nicknameForm]){
   form.elements.nickname.addEventListener('input',()=>renderNicknamePreview(form));
