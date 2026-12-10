@@ -9,7 +9,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as delay} from 'node:timers/promises';
 import {enhancedEffectMs} from './rules.mjs';
 
-test('special rewards last one minute, never stack and are enforced by the server',async()=>{
+test('special rewards last three minutes, never stack and are enforced by the server',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'wish-special-'));
  const filename=join(directory,'test.sqlite');
  const server=spawn(process.execPath,[fileURLToPath(new URL('./server.mjs',import.meta.url))],{env:{...process.env,HOST:'127.0.0.1',PORT:'0',WISH_DB:filename},stdio:['ignore','pipe','inherit']});
@@ -33,7 +33,7 @@ test('special rewards last one minute, never stack and are enforced by the serve
   assert.equal((await command({type:'effect',message:'hearts'})).status,409);
   assert.equal(db.prepare('SELECT effect_uses FROM visitors WHERE id=?').get(visitor).effect_uses,1);
   const reward=(await command({type:'special-reward'})).data;
-  assert.equal(reward.noAd,true);assert.equal(reward.special.until-reward.special.now,60000);
+  assert.equal(reward.noAd,true);assert.equal(reward.special.until-reward.special.now,180000);
   assert.equal((await command({type:'special-reward'})).data.special.until,reward.special.until);
   db.prepare('UPDATE visitors SET stars=0 WHERE id=?').run(visitor);
   await delay(2550);
