@@ -83,6 +83,11 @@ header h1{overflow-wrap:anywhere}
 .theme-options button[aria-pressed=true]{background:#efd1b4}
 .theme-swatch{display:block;height:44px;border-radius:8px;background:repeating-linear-gradient(#e5e7d4 0 11px,#cbd0b8 11px 12px,#e5e7d4 12px 14px)}
 .theme-error{font-size:13px;color:#872f25}
+.nickname-sheet{margin:auto;width:min(calc(100% - 32px),360px);border-radius:22px}
+.nickname-preview{display:grid;justify-items:center;gap:4px;margin:12px 0;padding:12px;background:#e9eddf;border-radius:16px}
+.nickname-preview canvas{position:static;width:100px;height:66px}
+.nickname-preview span{padding:4px 10px;background:#fffaf0;border-radius:999px;font-size:13px;font-weight:800;overflow-wrap:anywhere}
+.nickname-form .sheet-actions button:first-child{background:#963e32;color:#fffaf0}
 .nickname-shortcut{max-width:145px;overflow:hidden;text-overflow:ellipsis}
 .chat-failure{margin:0 12px 8px;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#792f22;font-size:12px}
 .chat-failure button{padding:5px 8px;white-space:nowrap}
@@ -228,6 +233,8 @@ header h1{overflow-wrap:anywhere}
 <form class="create-form">
 <h2>소원방 만들기</h2>
 <label>소원 제목<input name="wish" maxlength="36" placeholder="예: 이번 주 로또 1등" required></label>
+<div class="nickname-preview"><canvas width="100" height="66" aria-hidden="true"></canvas><span>나</span></div>
+<label>내 닉네임<input name="nickname" maxlength="16" placeholder="자동 닉네임 사용 가능"></label>
 <label class="list-on-rank"><input name="listed" type="checkbox">방 랭킹에 공개</label>
 <div class="sheet-actions"><button>방 만들기</button><button type="button" class="close-create">닫기</button></div>
 </form>
@@ -282,8 +289,8 @@ header h1{overflow-wrap:anywhere}
 <ul class="member-list"></ul>
 <div class="sheet-actions"><button class="close-members" type="button">닫기</button><button class="close-room" type="button" hidden>방 닫기</button></div>
 </dialog>
-<dialog class="nickname-sheet">
-<form class="nickname-form"><h2>닉네임 바꾸기</h2><label>내 닉네임<input name="nickname" maxlength="16" required></label><p class="nickname-error" role="status" hidden></p><div class="sheet-actions"><button>저장</button><button class="close-nickname" type="button">닫기</button></div></form>
+<dialog class="nickname-sheet" aria-labelledby="nickname-title">
+<form class="nickname-form"><h2 id="nickname-title">닉네임 바꾸기</h2><div class="nickname-preview"><canvas width="100" height="66" aria-hidden="true"></canvas><span>나</span></div><label>내 닉네임<input name="nickname" maxlength="16" required></label><p class="nickname-error" role="status" hidden></p><div class="sheet-actions"><button>저장</button><button class="close-nickname" type="button">닫기</button></div></form>
 </dialog>
 <dialog class="theme-sheet">
 <h2>방 꾸미기</h2>
@@ -410,7 +417,11 @@ document.querySelector('.close-directory').addEventListener('click',()=>director
 const createSheet=document.querySelector('.create-sheet');
 const createForm=document.querySelector('.create-form');
 const wishInput=createForm.querySelector('input');
-document.querySelector('.create').addEventListener('click',()=>createSheet.showModal());
+document.querySelector('.create').addEventListener('click',()=>{
+  createForm.elements.nickname.value=guestNickname;
+  renderNicknamePreview(createForm);
+  createSheet.showModal();
+});
 document.querySelector('.close-create').addEventListener('click',()=>createSheet.close());
 wishInput.addEventListener('input',()=>wishInput.setCustomValidity(''));
 createForm.addEventListener('submit',async event=>{
@@ -424,7 +435,10 @@ createForm.addEventListener('submit',async event=>{
   const submit=createForm.querySelector('button');
   submit.disabled=true;
   try{
-    const {id}=await request('/api/rooms',{title,listed:createForm.elements.listed.checked});
+    const nickname=createForm.elements.nickname.value.trim();
+    const result=await request('/api/rooms',{title,listed:createForm.elements.listed.checked,...(nickname?{nickname}:{})});
+    const {id}=result;
+    rememberNickname(result.nickname);
     createSheet.close();
     cameFromDirectory=false;
     navigateRoom(id,title);
@@ -1672,14 +1686,43 @@ const nicknameInput=nicknameForm.querySelector('input');
 const nicknameSheet=document.querySelector('.nickname-sheet');
 const nicknameShortcut=document.querySelector('.nickname-shortcut');
 const nicknameError=document.querySelector('.nickname-error');
+let guestNickname='';
+try{guestNickname=localStorage.getItem('wish-room-nickname')||'';}catch{}
+let nicknameMode='edit';
+function selfLabel(nickname){return nickname?'나・'+nickname:'나';}
+function rememberNickname(nickname){
+  if(typeof nickname!=='string'||!nickname) return;
+  guestNickname=nickname;
+  try{localStorage.setItem('wish-room-nickname',nickname);}catch{}
+}
+function renderNicknamePreview(form){
+  const label=form.querySelector('.nickname-preview span');
+  const preview=form.querySelector('.nickname-preview canvas');
+  label.textContent=selfLabel(form.elements.nickname.value.trim());
+  if(!atlas.naturalWidth) return;
+  const context=preview.getContext('2d');
+  context.clearRect(0,0,100,66);
+  context.drawImage(tintedAtlas(mine[2]),150,600,150,150,10,-7,80,80);
+}
+for(const form of [createForm,nicknameForm]){
+  form.elements.nickname.addEventListener('input',()=>renderNicknamePreview(form));
+}
+atlas.addEventListener('load',()=>{
+  if(createSheet.open) renderNicknamePreview(createForm);
+  if(nicknameSheet.open) renderNicknamePreview(nicknameForm);
+});
 function updateNickname(){nicknameShortcut.textContent=mine[4]||'닉네임';}
-function openNickname(){
-  if(presence!=='inside'||nicknameSheet.open) return;
-  nicknameInput.value=mine[4]||'';
+function openNickname(mode='edit'){
+  if(nicknameSheet.open||(mode==='edit'&&presence!=='inside')) return;
+  nicknameMode=mode;
+  nicknameInput.value=(mode==='edit'?mine[4]:guestNickname)||'';
+  nicknameForm.querySelector('h2').textContent=mode==='join'?'입장 닉네임':'닉네임 바꾸기';
+  nicknameForm.querySelector('button').textContent=mode==='join'?'이 이름으로 입장':'저장';
   nicknameError.hidden=true;
+  renderNicknamePreview(nicknameForm);
   nicknameSheet.showModal();
 }
-nicknameShortcut.addEventListener('click',openNickname);
+nicknameShortcut.addEventListener('click',()=>openNickname('edit'));
 document.querySelector('.close-nickname').addEventListener('click',()=>nicknameSheet.close());
 const muted=new Set();
 const themeNames={paper:'메모지',grass:'잔디마당',sunset:'노을 모래밭',night:'별밤 광장'};
@@ -1820,10 +1863,27 @@ closeRoom.addEventListener('click',()=>{
 });
 nicknameForm.addEventListener('submit',async event=>{
   event.preventDefault();
+  const submit=nicknameForm.querySelector('button');
+  const nickname=nicknameInput.value.trim();
+  if(submit.disabled) return;
+  nicknameError.hidden=true;
+  if(!nickname){
+    nicknameError.textContent='닉네임을 입력해 주세요.';
+    nicknameError.hidden=false;
+    return;
+  }
+  const generation=epoch;
+  submit.disabled=true;
   try{
-    await command({type:'nickname',message:nicknameInput.value});
-    nicknameSheet.close();
-  }catch(error){nicknameError.textContent=error.message;nicknameError.hidden=false;}
+    if(nicknameMode==='join') await joinRoom(nickname);
+    else{
+      await command({type:'nickname',message:nickname});
+      if(generation===epoch) rememberNickname(nickname);
+    }
+    if(generation===epoch) nicknameSheet.close();
+  }catch(error){
+    if(generation===epoch){nicknameError.textContent=error.message;nicknameError.hidden=false;}
+  }finally{submit.disabled=false;}
 });
 function updateCount(){
   const live=peers.size+Number(presence==='inside');
@@ -1914,6 +1974,7 @@ function receiveRoomMessage(data){
   if(data.type==='snapshot'){
     ready=true;
     selfId=data.self;
+    rememberNickname(data.nickname);
     isOwner=data.owner;
     applyTheme(data.theme);
     applyCenterpiece(data.centerpiece);
@@ -1976,26 +2037,27 @@ chat.addEventListener('submit',event=>{
   chatInput.value='';
   void sendChat({type:'chat',message,event:eventId()});
 });
-enter.addEventListener('click',async()=>{
-  if(joining||presence!=='outside') return;
+enter.addEventListener('click',()=>openNickname('join'));
+async function joinRoom(nickname){
+  if(enter.disabled||presence!=='outside') throw new Error('입장할 수 있을 때 다시 시도해 주세요.');
   joining=true;
   const generation=epoch;
   updateConnection();
   try{
-    const {player,stars,special:reward}=await command({type:'join'});
+    const {player,stars,special:reward}=await command({type:'join',nickname});
     if(generation!==epoch) return;
     spawn=player.position;
     mine[2]=player.shirt;
     mine[4]=player.nickname;
+    rememberNickname(player.nickname);
     wallet.stars=stars;syncSpecial(reward);
     rememberVisit(roomId,roomTitle);
     for(const player of bubbles.keys()) removeBubble(player);
     startTransition(true);
-  }catch(error){if(generation===epoch) report(error);}
-  finally{
+  }finally{
     if(generation===epoch){joining=false;updateConnection();}
   }
-});
+}
 leave.addEventListener('click',()=>{
   startTransition(false);
   void command({type:'leave'}).catch(report);
@@ -2028,6 +2090,7 @@ function setRoom(id,title){
   channel?.close();
   channel=null;
   epoch++;
+  nicknameSheet.close();
   syncSpecial({uses:0,until:0,now:0});
   ready=false;
   joining=false;

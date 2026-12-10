@@ -150,9 +150,19 @@ const server=createServer(async(req,res)=>{
       const data=await payload(req);
       const title=cleanText(data.title,36);
       if(!title) fail(400,'소원 제목을 입력해 주세요.');
+      const nickname=data.nickname===undefined?visitor.nickname:cleanText(data.nickname,16);
+      if(!nickname) fail(400,'닉네임을 입력해 주세요.');
       const id=randomUUID();
-      db.prepare('INSERT INTO rooms(id,title,owner,listed) VALUES(?,?,?,?)').run(id,title,visitor.id,data.listed===true?1:0);
-      return json(res,201,{id});
+      db.exec('BEGIN');
+      try{
+        db.prepare('INSERT INTO rooms(id,title,owner,listed) VALUES(?,?,?,?)').run(id,title,visitor.id,data.listed===true?1:0);
+        if(nickname!==visitor.nickname) db.prepare('UPDATE visitors SET nickname=? WHERE id=?').run(nickname,visitor.id);
+        db.exec('COMMIT');
+      }catch(error){
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      return json(res,201,{id,nickname});
     }
     const id=route[1];
     const room=getRoom(id);
@@ -168,7 +178,7 @@ const server=createServer(async(req,res)=>{
         player.disconnect=null;
         startStarClock(player,visitor);
       }
-      emit(res,{type:'snapshot',self:visitor.player,title:room.title,theme:room.theme,centerpiece:room.centerpiece,owner:room.owner===visitor.id,closed:!!room.closed,
+      emit(res,{type:'snapshot',self:visitor.player,nickname:visitor.nickname,title:room.title,theme:room.theme,centerpiece:room.centerpiece,owner:room.owner===visitor.id,closed:!!room.closed,
         blockedUntil:kickUntil(id,visitor.player),stars:wallet(visitor),special:specialStatus(getVisitor(visitor.id)),scores:records(room),players:[...live.players.values()].map(publicPlayer)});
       const heartbeat=setInterval(()=>res.write(': ping\n\n'),12000);
       res.on('close',()=>{
@@ -228,14 +238,20 @@ const server=createServer(async(req,res)=>{
     if(data.type==='join'){
       if(kickUntil(id,playerId)>now) fail(403,'잠시 후 다시 입장할 수 있어요.');
       if(!uuid.test(data.tab??'')||![...live.streams].some(stream=>stream.id===playerId&&stream.tab===data.tab)) fail(409,'실시간 연결 후 다시 입장해 주세요.');
+      const nickname=data.nickname===undefined?visitor.nickname:cleanText(data.nickname,16);
+      if(!nickname) fail(400,'닉네임을 입력해 주세요.');
+      if(!player&&live.players.size>=seats.length) fail(409,'방이 가득 찼어요. 자리가 나면 다시 입장해 주세요.');
+      if(nickname!==visitor.nickname) db.prepare('UPDATE visitors SET nickname=? WHERE id=?').run(nickname,visitor.id);
       if(!player){
-        if(live.players.size>=seats.length) fail(409,'방이 가득 찼어요. 자리가 나면 다시 입장해 주세요.');
         const seat=seats.findIndex((_,index)=>![...live.players.values()].some(p=>p.seat===index));
-        player={id:playerId,action:'idle',position:seats[seat],shirt:colors[seat%colors.length],seat,nickname:visitor.nickname,chatTabs:new Set()};
+        player={id:playerId,action:'idle',position:seats[seat],shirt:colors[seat%colors.length],seat,nickname,chatTabs:new Set()};
         db.prepare('UPDATE rooms SET visits=visits+1 WHERE id=?').run(id);
         live.players.set(playerId,player);
         startStarClock(player,visitor);
         broadcast(live,{type:'hello',...publicPlayer(player)});
+      }else if(player.nickname!==nickname){
+        player.nickname=nickname;
+        broadcast(live,{type:'nickname',...publicPlayer(player)});
       }
       player.chatTabs.add(data.tab);
       return json(res,200,{player:publicPlayer(player),stars:wallet(visitor),special:specialStatus(getVisitor(visitor.id))});

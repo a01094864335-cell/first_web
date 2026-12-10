@@ -81,9 +81,13 @@ export default {
       if(create){
         const title=clean(data.title,36);
         if(!title) reject(400,'소원 제목을 입력해 주세요.');
+        const nickname=data.nickname===undefined?visitor.nickname:clean(data.nickname,16);
+        if(!nickname) reject(400,'닉네임을 입력해 주세요.');
         const id=crypto.randomUUID();
-        await env.DB.prepare('INSERT INTO rooms(id,title,owner,listed) VALUES(?,?,?,?)').bind(id,title,visitor.id,data.listed===true?1:0).run();
-        response=json({id},201);
+        const insert=env.DB.prepare('INSERT INTO rooms(id,title,owner,listed) VALUES(?,?,?,?)').bind(id,title,visitor.id,data.listed===true?1:0);
+        if(nickname===visitor.nickname) await insert.run();
+        else await env.DB.batch([insert,env.DB.prepare('UPDATE visitors SET nickname=? WHERE id=?').bind(nickname,visitor.id)]);
+        response=json({id,nickname},201);
       }else{
         const room=env.ROOMS.getByName(route[1]);
         response=await room.fetch('https://room.internal/'+route[2]+'/'+route[1]+url.search,{
@@ -174,7 +178,7 @@ export class WishRoom extends DurableObject {
       start:controller=>{
         stream.controller=controller;
         this.streams.add(stream);
-        this.emit(stream,{type:'snapshot',self:stream.id,title:room.title,theme:room.theme,centerpiece:room.centerpiece,owner:room.owner===visitor.id,
+        this.emit(stream,{type:'snapshot',self:stream.id,nickname:visitor.nickname,title:room.title,theme:room.theme,centerpiece:room.centerpiece,owner:room.owner===visitor.id,
           closed:!!room.closed,blockedUntil,stars:visitor.stars,special:specialStatus(visitor),scores:scores(room),
           players:[...this.players.values()].map(member=>this.publicPlayer(member))});
         stream.heartbeat=setInterval(()=>{
@@ -236,15 +240,21 @@ export class WishRoom extends DurableObject {
     if(data.type==='join'){
       if((await restriction())>now) reject(403,'잠시 후 다시 입장할 수 있어요.');
       if(!uuid.test(data.tab??'')||![...this.streams].some(stream=>stream.id===who&&stream.tab===data.tab)) reject(409,'실시간 연결 후 다시 입장해 주세요.');
+      const nickname=data.nickname===undefined?visitor.nickname:clean(data.nickname,16);
+      if(!nickname) reject(400,'닉네임을 입력해 주세요.');
+      if(!player&&this.players.size>=seats.length) reject(409,'방이 가득 찼어요. 자리가 나면 다시 입장해 주세요.');
+      if(nickname!==visitor.nickname) await db.prepare('UPDATE visitors SET nickname=? WHERE id=?').bind(nickname,visitor.id).run();
       if(!player){
-        if(this.players.size>=seats.length) reject(409,'방이 가득 찼어요. 자리가 나면 다시 입장해 주세요.');
         const occupied=new Set([...this.players.values()].map(member=>member.seat));
         const seat=seats.findIndex((_,index)=>!occupied.has(index));
-        player={id:who,action:'idle',position:seats[seat],shirt:colors[seat%colors.length],seat,nickname:visitor.nickname,chatTabs:new Set()};
+        player={id:who,action:'idle',position:seats[seat],shirt:colors[seat%colors.length],seat,nickname,chatTabs:new Set()};
         await db.prepare('UPDATE rooms SET visits=visits+1 WHERE id=?').bind(id).run();
         this.players.set(who,player);
         this.startStarClock(player,visitor);
         this.send({type:'hello',...this.publicPlayer(player)});
+      }else if(player.nickname!==nickname){
+        player.nickname=nickname;
+        this.send({type:'nickname',...this.publicPlayer(player)});
       }
       player.chatTabs.add(data.tab);
       return json({player:this.publicPlayer(player),stars:visitor.stars,special:specialStatus(visitor)});
