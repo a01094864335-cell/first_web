@@ -107,9 +107,10 @@ header h1{overflow-wrap:anywhere}
 .room-tabs button{flex:1;padding:8px}
 .room-directory{min-height:46svh}
 .directory-list{list-style:none;margin:10px 0;padding:0;max-height:50svh;overflow:auto}
-.directory-list button{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;padding:10px}
+.directory-list button{width:100%;display:grid;gap:4px;text-align:left;padding:10px}
+.directory-list button:disabled{color:#6c6256;background:#f1ebdd}
 .directory-list li+li{margin-top:6px}
-.directory-list small{white-space:nowrap}
+.directory-list small{font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums}
 .create-form .list-on-rank{display:flex;align-items:center;font-size:13px;margin-top:10px}
 .list-on-rank input{width:auto}
 .gate small{display:block;text-align:center;margin:8px 0}
@@ -293,11 +294,11 @@ header h1{overflow-wrap:anywhere}
 </dialog>
 <dialog class="special-sheet" aria-labelledby="special-title">
 <p class="special-eyebrow">✦ 더 특별한 소원 응원</p><h2 id="special-title">동작을 더 멋지게!</h2>
-<p class="special-copy">30초 광고를 보고, 1분 동안 특별 동작을 써볼까요?</p>
+<p class="special-copy">30초 광고를 보고, 3분 동안 특별 동작을 써볼까요?</p>
 <ul class="special-examples"><li><span aria-hidden="true">🫶</span><strong>큰 손하트</strong><small>손을 앞으로 쭉!</small></li><li><span aria-hidden="true">👥</span><strong>8명의 분신</strong><small>함께 펼치는 댑</small></li><li><span aria-hidden="true">🙇</span><strong>그랜절 3번</strong><small>더 크게, 더 간절하게</small></li></ul>
-<p class="special-terms">별 효과 10종 모두 강화 · 1분간 별 소모 없이</p>
+<p class="special-terms">별 효과 10종 모두 강화 · 3분간 별 소모 없이</p>
 <p class="special-error" role="status" hidden></p>
-<button class="special-watch" type="button">광고 보고 1분 받기</button><button class="special-later" type="button">나중에 할게요</button>
+<button class="special-watch" type="button">광고 보고 3분 받기</button><button class="special-later" type="button">나중에 할게요</button>
 </dialog>
 <script src="/assets/motion-art.js?v=2"></script>
 <script>
@@ -356,15 +357,21 @@ async function loadDirectory(view,offset=0){
   const generation=++directoryRequest;
   directoryList.replaceChildren();
   for(const button of directoryTabs) button.setAttribute('aria-pressed',String(button.dataset.directory===view));
-  let rooms=visits;
-  if(view==='rank'){
-    directoryStatus.textContent='방 랭킹을 불러오는 중…';
+  let rooms=[];
+  if(view==='rank'||visits.length){
+    directoryStatus.textContent='방 목록을 불러오는 중…';
     try{
-      const response=await fetch('/api/rooms');
+      const params=new URLSearchParams();
+      if(view==='recent') for(const room of visits) params.append('recent',room.id);
+      const response=await fetch('/api/rooms'+(params.size?'?'+params:''));
       if(!response.ok) throw new Error();
       rooms=(await response.json()).rooms;
+      if(view==='recent'){
+        const stats=new Map(rooms.map(room=>[room.id,room]));
+        rooms=visits.map(room=>stats.get(room.id)).filter(Boolean);
+      }
     }catch{
-      if(generation===directoryRequest) directoryStatus.textContent='방 랭킹을 불러오지 못했어요.';
+      if(generation===directoryRequest) directoryStatus.textContent='방 목록을 불러오지 못했어요.';
       return;
     }
   }
@@ -376,11 +383,12 @@ async function loadDirectory(view,offset=0){
     const title=document.createElement('span');
     title.textContent=room.title;
     button.append(title);
-    if(view==='rank'){
-      const total=document.createElement('small');
-      total.textContent=room.total.toLocaleString('ko-KR')+'점';
-      button.append(total);
-    }
+    const summary=document.createElement('small');
+    const fmt=value=>value.toLocaleString('ko-KR');
+    const online=room.online===null?'—':fmt(room.online)+'명';
+    summary.textContent='누적 '+fmt(room.total)+'점 · 현재 '+online+' / 누적 접속 '+fmt(room.visits)+'회';
+    button.append(summary);
+    if(room.closed){button.disabled=true;title.textContent+=' · 종료된 방';}
     button.addEventListener('click',()=>{
       directoryOffset=directoryList.scrollTop;
       cameFromDirectory=true;
@@ -741,8 +749,8 @@ function showSpecialOffer(){
   try{localStorage.setItem('wish-special-offered:'+selfId,'1');}catch{}
   specialStage='offer';specialError.hidden=true;
   specialTitle.textContent='동작을 더 멋지게!';
-  specialCopy.textContent='30초 광고를 보고, 1분 동안 특별 동작을 써볼까요?';
-  specialWatch.textContent='광고 보고 1분 받기';specialWatch.disabled=false;
+  specialCopy.textContent='30초 광고를 보고, 3분 동안 특별 동작을 써볼까요?';
+  specialWatch.textContent='광고 보고 3분 받기';specialWatch.disabled=false;
   specialSheet.showModal();
 }
 function maybeOfferSpecial(){
@@ -764,9 +772,9 @@ specialWatch.addEventListener('click',async()=>{
   if(specialClaiming) return;
   if(specialStage==='offer'){
     specialStage='gift';
-    specialTitle.textContent='1분 혜택을 그냥 드려요';
-    specialCopy.textContent='지금 볼 수 있는 광고가 없어서\n1분 혜택을 그냥 드려요.\n시작하면 모든 별 효과가 특별해져요!';
-    specialWatch.textContent='1분 혜택 시작';
+    specialTitle.textContent='3분 혜택을 그냥 드려요';
+    specialCopy.textContent='지금 볼 수 있는 광고가 없어서\n3분 혜택을 그냥 드려요.\n시작하면 모든 별 효과가 특별해져요!';
+    specialWatch.textContent='3분 혜택 시작';
     return;
   }
   const generation=epoch;
@@ -775,7 +783,7 @@ specialWatch.addEventListener('click',async()=>{
     const result=await command({type:'special-reward'});
     if(generation!==epoch) return;
     syncSpecial(result.special);updatePower();if(!starSheet.hidden)renderStarShop();specialSheet.close();
-    showNotice('✦ 1분간 특별 동작을 무료로!');
+    showNotice('✦ 3분간 특별 동작을 무료로!');
   }catch(error){if(generation===epoch){specialError.textContent=error.message;specialError.hidden=false;}}
   finally{specialClaiming=false;specialWatch.disabled=false;}
 });
@@ -1215,7 +1223,7 @@ function character(x,y,s,player,t,scale=1,clone=false){
     ctx.fillStyle=currentTheme==='night'?'#fff3d8':ink;
     ctx.textAlign='center';
     if(player===mine){
-      const label=player[4]?'나 ・ '+player[4]:'나';
+      const label=player[4]?'나・'+player[4]:'나';
       if(label!==measuredNickname){
         measuredNickname=label;
         measuredNicknameWidth=Math.min(150,ctx.measureText(label).width);
