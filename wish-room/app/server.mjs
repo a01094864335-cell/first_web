@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {readFileSync,mkdirSync,readdirSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {actions,effects,themes,centerpieces,publicRoomsQuery,specialRewardMs,enhancedEffectMs,specialStatus} from './rules.mjs';
+import {actions,effects,themes,centerpieces,publicRoomsQuery,recentRoomsQuery,recentRoomIds,specialRewardMs,enhancedEffectMs,specialStatus} from './rules.mjs';
 
 const filename=process.env.WISH_DB||resolve('data/wish-room.sqlite');
 if(filename!==':memory:') mkdirSync(dirname(filename),{recursive:true});
@@ -33,6 +33,7 @@ CREATE INDEX IF NOT EXISTS room_chat_recent ON room_chat(room,seq DESC);
 const roomColumns=db.prepare('PRAGMA table_info(rooms)').all();
 if(!roomColumns.some(column=>column.name==='centerpiece')) db.exec("ALTER TABLE rooms ADD COLUMN centerpiece TEXT NOT NULL DEFAULT 'none'");
 if(!roomColumns.some(column=>column.name==='listed')) db.exec("ALTER TABLE rooms ADD COLUMN listed INTEGER NOT NULL DEFAULT 0");
+if(!roomColumns.some(column=>column.name==='visits')) db.exec("ALTER TABLE rooms ADD COLUMN visits INTEGER NOT NULL DEFAULT 0");
 const visitorColumns=db.prepare('PRAGMA table_info(visitors)').all();
 for(const name of ['effect_uses','special_until']){
   if(!visitorColumns.some(column=>column.name===name)) db.exec(`ALTER TABLE visitors ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`);
@@ -135,7 +136,13 @@ const server=createServer(async(req,res)=>{
       const file=staticAssets.get(url.pathname);
       res.writeHead(200,{'Content-Type':file.type,'Cache-Control':'no-cache'});return res.end(file.data);
     }
-    if(req.method==='GET'&&url.pathname==='/api/rooms') return json(res,200,{rooms:db.prepare(publicRoomsQuery).all()});
+    if(req.method==='GET'&&url.pathname==='/api/rooms'){
+      const recent=recentRoomIds(url.searchParams);
+      const rows=url.searchParams.has('recent')
+        ?(recent.length?db.prepare(recentRoomsQuery(recent.length)).all(...recent):[])
+        :db.prepare(publicRoomsQuery).all();
+      return json(res,200,{rooms:rows.map(room=>({...room,online:activeRooms.get(room.id)?.players.size??0}))});
+    }
     const route=url.pathname.match(/^\/api\/rooms(?:\/([a-f\d-]{36})(?:\/(events|command))?)?$/);
     if(!route) return json(res,404,{error:'페이지를 찾을 수 없어요.'});
     const visitor=identify(req,res);
@@ -225,6 +232,7 @@ const server=createServer(async(req,res)=>{
         if(live.players.size>=seats.length) fail(409,'방이 가득 찼어요. 자리가 나면 다시 입장해 주세요.');
         const seat=seats.findIndex((_,index)=>![...live.players.values()].some(p=>p.seat===index));
         player={id:playerId,action:'idle',position:seats[seat],shirt:colors[seat%colors.length],seat,nickname:visitor.nickname,chatTabs:new Set()};
+        db.prepare('UPDATE rooms SET visits=visits+1 WHERE id=?').run(id);
         live.players.set(playerId,player);
         startStarClock(player,visitor);
         broadcast(live,{type:'hello',...publicPlayer(player)});
