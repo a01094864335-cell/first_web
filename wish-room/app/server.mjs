@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {readFileSync,mkdirSync,readdirSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {actions,effects,themes,centerpieces,publicRoomsQuery,recentRoomsQuery,recentRoomIds,specialRewardMs,enhancedEffectMs,specialStatus} from './rules.mjs';
+import {actions,effects,themes,centerpieces,publicRoomsQuery,recentRoomsQuery,recentRoomIds,chatRetentionMs,chatPageSize,specialRewardMs,enhancedEffectMs,specialStatus} from './rules.mjs';
 
 const filename=process.env.WISH_DB||resolve('data/wish-room.sqlite');
 if(filename!==':memory:') mkdirSync(dirname(filename),{recursive:true});
@@ -29,7 +29,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS room_chat (
   UNIQUE(room,player,event)
 );
 CREATE INDEX IF NOT EXISTS room_chat_recent ON room_chat(room,seq DESC);
+CREATE INDEX IF NOT EXISTS room_chat_expiry ON room_chat(created);
 `);
+const purgeChat=()=>db.prepare('DELETE FROM room_chat WHERE created<=?').run(Date.now()-chatRetentionMs);
+purgeChat();
+setInterval(purgeChat,60000).unref();
 const roomColumns=db.prepare('PRAGMA table_info(rooms)').all();
 if(!roomColumns.some(column=>column.name==='centerpiece')) db.exec("ALTER TABLE rooms ADD COLUMN centerpiece TEXT NOT NULL DEFAULT 'none'");
 if(!roomColumns.some(column=>column.name==='listed')) db.exec("ALTER TABLE rooms ADD COLUMN listed INTEGER NOT NULL DEFAULT 0");
@@ -39,6 +43,9 @@ for(const name of ['effect_uses','special_until']){
   if(!visitorColumns.some(column=>column.name===name)) db.exec(`ALTER TABLE visitors ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`);
 }
 const page=readFileSync(new URL('./index.html',import.meta.url));
+const infoPages=new Set(['about','guide','contact','privacy']);
+const infoFiles=new Map([...infoPages].map(name=>['/'+name,{data:readFileSync(new URL('./pages/'+name+'.html',import.meta.url)),type:'text/html; charset=utf-8'}]));
+infoFiles.set('/info.css',{data:readFileSync(new URL('./pages/info.css',import.meta.url)),type:'text/css; charset=utf-8'});
 const staticAssets=new Map(readdirSync(new URL('./assets/',import.meta.url)).map(name=>['/assets/'+name,{data:readFileSync(new URL('./assets/'+name,import.meta.url)),type:name.endsWith('.webp')?'image/webp':name.endsWith('.png')?'image/png':name.endsWith('.json')?'application/json':'text/javascript; charset=utf-8'}]));
 const activeRooms=new Map();
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
@@ -131,6 +138,11 @@ const server=createServer(async(req,res)=>{
     if(req.method==='GET'&&url.pathname==='/'){
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'});
       return res.end(page);
+    }
+    if((req.method==='GET'||req.method==='HEAD')&&infoFiles.has(url.pathname)){
+      const file=infoFiles.get(url.pathname);
+      res.writeHead(200,{'Content-Type':file.type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});
+      return res.end(req.method==='HEAD'?undefined:file.data);
     }
     if(req.method==='GET'&&staticAssets.has(url.pathname)){
       const file=staticAssets.get(url.pathname);
@@ -284,11 +296,17 @@ const server=createServer(async(req,res)=>{
       player.action=data.action;
       response.stars=notifyWallet(visitor);
     }else if(data.type==='history'){
-      const messages=db.prepare('SELECT seq,player AS id,nickname,message,created FROM room_chat WHERE room=? ORDER BY seq DESC LIMIT 50').all(id);
-      return json(res,200,{messages:messages.reverse()});
+      const before=data.before===undefined?Number.MAX_SAFE_INTEGER:data.before;
+      if(!Number.isSafeInteger(before)||before<=0) fail(400,'채팅 조회 위치를 확인해 주세요.');
+      db.prepare('DELETE FROM room_chat WHERE room=? AND created<=?').run(id,now-chatRetentionMs);
+      const rows=db.prepare('SELECT seq,player AS id,nickname,message,created FROM room_chat WHERE room=? AND created>? AND seq<? ORDER BY seq DESC LIMIT ?').all(id,now-chatRetentionMs,before,chatPageSize+1);
+      const messages=rows.slice(0,chatPageSize);
+      const nextBefore=messages.at(-1)?.seq??null;
+      return json(res,200,{messages:messages.reverse(),hasMore:rows.length>chatPageSize,nextBefore,now});
     }else if(data.type==='chat'){
       const message=cleanText(data.message,48);
       if(!message||typeof data.event!=='string'||!uuid.test(data.event)) fail(400,'메시지를 확인해 주세요.');
+      db.prepare('DELETE FROM room_chat WHERE room=? AND created<=?').run(id,now-chatRetentionMs);
       const find=db.prepare('SELECT seq,player AS id,nickname,message,created FROM room_chat WHERE room=? AND player=? AND event=?');
       const existing=find.get(id,playerId,data.event);
       if(existing) return json(res,200,{entry:existing});
@@ -309,7 +327,6 @@ const server=createServer(async(req,res)=>{
     }else if(data.type==='effect'){
       const effect=Object.hasOwn(effects,data.message)?effects[data.message]:null;
       if(!effect) fail(400,'효과를 확인해 주세요.');
-      if(effect.action&&effect.action!==player.action&&getVisitor(visitor.id).special_until<=now) fail(409,'해당 자세에서 쓸 수 있어요.');
       if(player.effect?.until>now) fail(409,'효과가 끝나면 다시 쓸 수 있어요.');
       const updated=db.prepare('UPDATE visitors SET stars=stars-CASE WHEN special_until>? THEN 0 ELSE ? END,effect_uses=effect_uses+1 WHERE id=? AND (special_until>? OR stars>=?) RETURNING *').get(now,effect.cost,visitor.id,now,effect.cost);
       if(!updated) fail(409,'별이 부족해요.');

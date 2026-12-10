@@ -1,5 +1,5 @@
 import {DurableObject} from 'cloudflare:workers';
-import {actions,effects,themes,centerpieces,publicRoomsQuery,recentRoomsQuery,recentRoomIds,specialRewardMs,enhancedEffectMs,specialStatus} from '../app/rules.mjs';
+import {actions,effects,themes,centerpieces,publicRoomsQuery,recentRoomsQuery,recentRoomIds,chatRetentionMs,chatPageSize,specialRewardMs,enhancedEffectMs,specialStatus} from '../app/rules.mjs';
 
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
 const colors=['#ab9ae4','#e99185','#a9cde0','#f2c95e','#a4c180'];
@@ -45,10 +45,13 @@ async function identify(request,db){
 }
 
 export default {
+  async scheduled(_event,env){
+    await env.DB.prepare('DELETE FROM room_chat WHERE created<=?').bind(Date.now()-chatRetentionMs).run();
+  },
   async fetch(request,env){
     try{
       const url=new URL(request.url);
-      if(request.method==='GET'&&(url.pathname==='/'||url.pathname.startsWith('/assets/'))) return env.ASSETS.fetch(request);
+      if(['GET','HEAD'].includes(request.method)&&(url.pathname==='/'||url.pathname.startsWith('/assets/')||['/about','/guide','/contact','/privacy','/info.css'].includes(url.pathname))) return env.ASSETS.fetch(request);
       if(request.method==='GET'&&url.pathname==='/healthz'){
         await env.DB.prepare('SELECT id FROM rooms LIMIT 1').first();
         return json({ok:true});
@@ -286,11 +289,17 @@ export class WishRoom extends DurableObject {
       tally=scores(updated.results[0]);
       player.action=data.action;
     }else if(data.type==='history'){
-      const {results}=await db.prepare('SELECT seq,player AS id,nickname,message,created FROM room_chat WHERE room=? ORDER BY seq DESC LIMIT 50').bind(id).all();
-      return json({messages:results.reverse()});
+      const before=data.before===undefined?Number.MAX_SAFE_INTEGER:data.before;
+      if(!Number.isSafeInteger(before)||before<=0) reject(400,'채팅 조회 위치를 확인해 주세요.');
+      await db.prepare('DELETE FROM room_chat WHERE room=? AND created<=?').bind(id,now-chatRetentionMs).run();
+      const {results}=await db.prepare('SELECT seq,player AS id,nickname,message,created FROM room_chat WHERE room=? AND created>? AND seq<? ORDER BY seq DESC LIMIT ?').bind(id,now-chatRetentionMs,before,chatPageSize+1).all();
+      const messages=results.slice(0,chatPageSize);
+      const nextBefore=messages.at(-1)?.seq??null;
+      return json({messages:messages.reverse(),hasMore:results.length>chatPageSize,nextBefore,now});
     }else if(data.type==='chat'){
       const message=clean(data.message,48);
       if(!message||typeof data.event!=='string'||!uuid.test(data.event)) reject(400,'메시지를 확인해 주세요.');
+      await db.prepare('DELETE FROM room_chat WHERE room=? AND created<=?').bind(id,now-chatRetentionMs).run();
       const find=db.prepare('SELECT seq,player AS id,nickname,message,created FROM room_chat WHERE room=? AND player=? AND event=?').bind(id,who,data.event);
       const existing=await find.first();
       if(existing) return json({entry:existing});
@@ -312,10 +321,6 @@ export class WishRoom extends DurableObject {
     }else if(data.type==='effect'){
       const effect=Object.hasOwn(effects,data.message)?effects[data.message]:null;
       if(!effect) reject(400,'효과를 확인해 주세요.');
-      if(effect.action&&effect.action!==player.action){
-        const status=await db.prepare('SELECT special_until FROM visitors WHERE id=?').bind(visitor.id).first();
-        if((status?.special_until??0)<=now) reject(409,'해당 자세에서 쓸 수 있어요.');
-      }
       if(player.effect?.until>now) reject(409,'효과가 끝나면 다시 쓸 수 있어요.');
       const result=await db.prepare('UPDATE visitors SET stars=stars-CASE WHEN special_until>? THEN 0 ELSE ? END,effect_uses=effect_uses+1 WHERE id=? AND (special_until>? OR stars>=?) RETURNING stars,effect_uses,special_until')
         .bind(now,effect.cost,visitor.id,now,effect.cost).first();

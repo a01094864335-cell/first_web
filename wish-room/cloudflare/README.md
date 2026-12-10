@@ -9,6 +9,9 @@
 ```sh
 mkdir -p public
 cp ../app/index.html public/index.html
+cp ../app/pages/* public/
+mkdir -p public/assets
+cp ../app/assets/* public/assets/
 npx wrangler@4.170.0 d1 migrations apply wish-room --local
 npx wrangler@4.170.0 dev
 ```
@@ -32,7 +35,7 @@ Cloudflare 대시보드의 Workers & Pages에서 기존 `first_web` 저장소를
 | 설정 | 값 |
 | --- | --- |
 | Worker 이름 | `wish-room` |
-| 배포 브랜치 | `codex/wish-room-live` (PR 병합 후 `main`으로 변경) |
+| 배포 브랜치 | `main` |
 | 루트 디렉터리 | `wish-room/cloudflare` |
 | 빌드 명령 | 비워 둠 |
 | 배포 명령 | `bash deploy.sh` |
@@ -42,6 +45,14 @@ Cloudflare 대시보드의 Workers & Pages에서 기존 `first_web` 저장소를
 `bash deploy.sh --dry-run`은 파일 패키징만 확인하며 운영 리소스를 변경하지 않습니다.
 
 
-### Special effects
+## 채팅 보관과 특별 동작
 
-The glass dock's **별 효과** panel includes the original ad-entry and special-effect flow. There is currently no rewarded video provider: the unavailable-ad prompt offers the existing one-minute complimentary preview. During that minute, ten enhanced effects are free, with the timer, use count, and charges decided by the server. The artwork is served from `/assets/`. The additive `0007_special_effects.sql` migration is required; the local session's unrelated chat-retention migration is not included.
+채팅은 최근 30분만 조회하며 50개씩 이전 기록을 불러옵니다. 화면에서도 만료 메시지를 제거합니다. `0006_chat_expiry.sql`은 삭제용 인덱스를 추가하며, 매분 Cron Trigger와 채팅 조회·전송 시 만료 원본을 삭제합니다. 기존 `0007`, `0008`이 적용된 DB에도 누락된 `0006`을 추가 적용할 수 있습니다.
+
+특별 동작은 광고 미연결 무료 혜택입니다. 시작을 선택하면 서버가 180초 만료 시각을 저장합니다. 실제 광고 시청으로 기록하지 않습니다. `0007_special_effects.sql`이 필요합니다. `0008_room_visits.sql`은 방의 누적 입장 횟수를 추가합니다.
+
+`deploy.sh`는 안내 페이지와 스타일, 모션 자산을 함께 패키징합니다. `/about`, `/guide`, `/contact`, `/privacy`는 방문자 쿠키 없이 조회할 수 있습니다. 안내 페이지와 채팅 만료 작업을 포함한 설정을 함께 배포하세요.
+
+## 로컬 검증
+
+`node smoke-test.mjs`로 안내 페이지와 HTTP/SSE 기능을 검사합니다. 채팅 만료와 Cron 검증은 `wrangler dev --test-scheduled`를 실행한 뒤, `WISH_D1_SQLITE`에 `.wrangler/state/v3/d1/miniflare-D1DatabaseObject/`의 실제 데이터 SQLite 파일(`metadata.sqlite` 제외)을 지정하여 `node --test chat-retention.test.mjs`를 실행합니다. 테스트는 임시 방과 메시지를 생성하므로 로컬 런타임에서만 실행합니다.

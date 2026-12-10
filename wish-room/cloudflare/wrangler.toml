@@ -20,3 +20,6 @@ class_name = "WishRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["WishRoom"]
+
+[triggers]
+crons = ["* * * * *"]

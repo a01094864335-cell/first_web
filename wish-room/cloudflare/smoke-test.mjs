@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 const origin=process.env.WISH_TEST_ORIGIN || 'http://127.0.0.1:8787';
 const root=await fetch(origin);
-assert((await root.text()).includes('class="star-sheet"'));
+const markup=await root.text();
+assert(markup.includes('class="star-sheet"'));
+assert(markup.includes('google-adsense-account'));
+for(const page of ['about','guide','contact','privacy']){
+ const response=await fetch(origin+'/'+page);
+ assert.equal(response.status,200);assert.equal(response.headers.get('set-cookie'),null);
+ const html=await response.text();assert(html.includes('google-adsense-account'));assert(html.includes('jiohn123@naver.com'));
+ const head=await fetch(origin+'/'+page,{method:'HEAD'});assert.equal(head.status,200);assert.equal(await head.text(),'');
+}
+assert.equal((await fetch(origin+'/info.css')).status,200);
 async function post(path,data,cookie,status=200){
   const res=await fetch(origin+path,{method:'POST',headers:{'content-type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(data)});
   const value=await res.json();
@@ -55,22 +64,25 @@ try{
  assert.equal(joinedRoom.visits,2);
  assert.equal((await a.next()).type,'hello');
  const bJoined=await a.next();assert.equal(bJoined.id,b.snapshot.self);
- await command(b,{type:'effect',message:'rocket'},409);
+ await command(b,{type:'effect',message:'invalid'},400);
  await command(b,{type:'move',position:[5,.4]});
  assert.deepEqual((await a.next()).position,[.9,.4]);
  const event=crypto.randomUUID();
  await command(b,{type:'tap',action:'thumb',event});
  await command(b,{type:'tap',action:'thumb',event});
  const tap=await a.next();assert.deepEqual(tap.scores,{pray:0,bow:0,thumb:1,dab:0});
+ await command(b,{type:'tap',action:'pray',event:crypto.randomUUID()});
+ assert.equal((await a.next()).action,'pray');
  assert.equal((await command(b,{type:'effect',message:'rocket'})).value.stars,0);
- assert.equal((await a.next()).effect.id,'rocket');
+ const rocket=await a.next();assert.equal(rocket.effect.id,'rocket');assert.equal(rocket.action,'thumb');
+ await command(b,{type:'effect',message:'hearts'},409);
  const preview=await connect(path,b.cookie);
  await command(preview,{type:'history'},403);
  const message={type:'chat',message:'같이 빌자!',event:crypto.randomUUID()};
  const sent=await command(b,message);
+ await command(b,{type:'chat',message:'연타',event:crypto.randomUUID()},429);
  assert.equal((await a.next()).message,'같이 빌자!');
  assert.equal((await command(b,message)).value.entry.seq,sent.value.entry.seq);
- await command(b,{type:'chat',message:'연타',event:crypto.randomUUID()},429);
  assert.equal((await command(a,{type:'history'})).value.messages.length,1);
  await command(b,{type:'nickname',message:'소원 친구'});
  assert.equal((await a.next()).nickname,'소원 친구');
@@ -87,7 +99,7 @@ try{
  assert.equal(reopened.snapshot.centerpiece,'box');
  const directory=await fetch(origin+'/api/rooms').then(r=>r.json());
  const rankedRoom=directory.rooms.find(r=>r.id===room);
- assert.equal(rankedRoom?.total,1);
+ assert.equal(rankedRoom?.total,2);
  assert.equal(rankedRoom.online,1);
  assert.equal(rankedRoom.visits,2);
  const recent=await fetch(origin+'/api/rooms?recent='+other).then(r=>r.json());
