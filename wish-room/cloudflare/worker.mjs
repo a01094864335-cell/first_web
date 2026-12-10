@@ -1,5 +1,5 @@
 import {DurableObject} from 'cloudflare:workers';
-import {actions,effects,themes,centerpieces,publicRoomsQuery,specialRewardMs,enhancedEffectMs,specialStatus} from '../app/rules.mjs';
+import {actions,effects,themes,centerpieces,publicRoomsQuery,recentRoomsQuery,recentRoomIds,specialRewardMs,enhancedEffectMs,specialStatus} from '../app/rules.mjs';
 
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
 const colors=['#ab9ae4','#e99185','#a9cde0','#f2c95e','#a4c180'];
@@ -54,8 +54,19 @@ export default {
         return json({ok:true});
       }
       if(request.method==='GET'&&url.pathname==='/api/rooms'){
-        const {results}=await env.DB.prepare(publicRoomsQuery).all();
-        return json({rooms:results});
+        const recent=recentRoomIds(url.searchParams);
+        if(url.searchParams.has('recent')&&!recent.length) return json({rooms:[]});
+        const query=recent.length?env.DB.prepare(recentRoomsQuery(recent.length)).bind(...recent):env.DB.prepare(publicRoomsQuery);
+        const {results}=await query.all();
+        const rooms=await Promise.all(results.map(async room=>{
+          if(room.closed) return {...room,online:0};
+          try{
+            const response=await env.ROOMS.getByName(room.id).fetch('https://room.internal/presence');
+            if(response.ok) return {...room,online:(await response.json()).online};
+          }catch(error){console.warn('Room presence unavailable',error);}
+          return {...room,online:null};
+        }));
+        return json({rooms});
       }
       const route=url.pathname.match(/^\/api\/rooms(?:\/([a-f0-9-]{36})\/(events|command))?$/);
       if(!route||(route[1]&&!uuid.test(route[1]))) reject(404,'페이지를 찾을 수 없어요.');
@@ -95,6 +106,7 @@ export class WishRoom extends DurableObject {
   queue=Promise.resolve();
 
   fetch(request){
+    if(request.method==='GET'&&new URL(request.url).pathname==='/presence') return json({online:this.players.size});
     const task=this.queue.then(()=>this.handle(request)).catch(errorResponse);
     this.queue=task.then(()=>{});
     return task;
@@ -229,6 +241,7 @@ export class WishRoom extends DurableObject {
         const occupied=new Set([...this.players.values()].map(member=>member.seat));
         const seat=seats.findIndex((_,index)=>!occupied.has(index));
         player={id:who,action:'idle',position:seats[seat],shirt:colors[seat%colors.length],seat,nickname:visitor.nickname,chatTabs:new Set()};
+        await db.prepare('UPDATE rooms SET visits=visits+1 WHERE id=?').bind(id).run();
         this.players.set(who,player);
         this.startStarClock(player,visitor);
         this.send({type:'hello',...this.publicPlayer(player)});

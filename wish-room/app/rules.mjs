@@ -9,11 +9,15 @@ export const effects={
 export const themes=['paper','grass','sunset','night'];
 
 export const centerpieces=['none','tree','star','moon','box'];
-export const publicRoomsQuery=`SELECT id,title,theme,centerpiece,pray+bow+thumb+dab AS total
+const roomDirectoryFields='id,title,theme,centerpiece,closed,visits,pray+bow+thumb+dab AS total';
+export const publicRoomsQuery=`SELECT ${roomDirectoryFields}
   FROM rooms WHERE listed=1 AND closed=0 ORDER BY total DESC,rowid DESC LIMIT 30`;
+export const recentRoomsQuery=count=>`SELECT ${roomDirectoryFields} FROM rooms WHERE id IN (${Array(count).fill('?').join(',')})`;
+export function recentRoomIds(params){
+  return [...new Set(params.getAll('recent').filter(id=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)))].slice(0,25);
+}
 
-
-export const specialRewardMs=60000;
+export const specialRewardMs=180000;
 export const enhancedEffectMs={giant:8000,rain:4200,rocket:4800,confetti:4400,spotlight:5400,halo:4800,trail:5200,hearts:4800,echo:4200,wave:8400};
 export function specialStatus(visitor,now=Date.now()){
   return {uses:visitor.effect_uses||0,until:visitor.special_until||0,now,adAvailable:false};

@@ -49,6 +49,10 @@ try{
    for(const guest of [a,b]) assert.deepEqual(await guest.next(),{type:'centerpiece',centerpiece});
  }
  await command(a,{type:'join'});await command(b,{type:'join'});
+ await command(b,{type:'join'});
+ const joinedRoom=(await fetch(origin+'/api/rooms').then(r=>r.json())).rooms.find(row=>row.id===room);
+ assert.equal(joinedRoom.online,2);
+ assert.equal(joinedRoom.visits,2);
  assert.equal((await a.next()).type,'hello');
  const bJoined=await a.next();assert.equal(bJoined.id,b.snapshot.self);
  await command(b,{type:'effect',message:'rocket'},409);
@@ -82,7 +86,12 @@ try{
  assert.equal(reopened.snapshot.theme,'night');
  assert.equal(reopened.snapshot.centerpiece,'box');
  const directory=await fetch(origin+'/api/rooms').then(r=>r.json());
- assert.equal(directory.rooms.find(r=>r.id===room)?.total,1);
+ const rankedRoom=directory.rooms.find(r=>r.id===room);
+ assert.equal(rankedRoom?.total,1);
+ assert.equal(rankedRoom.online,1);
+ assert.equal(rankedRoom.visits,2);
+ const recent=await fetch(origin+'/api/rooms?recent='+other).then(r=>r.json());
+ assert.deepEqual(recent.rooms.map(row=>[row.id,row.total,row.online,row.visits]),[[other,0,0,0]]);
  assert(!directory.rooms.some(r=>r.id===other));
  assert.equal(reopened.snapshot.stars,0);
  assert.equal(await command(a,{type:'leave'}).then(r=>r.value.ok),true);
@@ -91,6 +100,9 @@ try{
  assert.equal(empty.snapshot.scores.thumb,1);
  await command(empty,{type:'history'},403);
  await command(empty,{type:'join'});
+ const rejoined=(await fetch(origin+'/api/rooms?recent='+room).then(r=>r.json())).rooms[0];
+ assert.equal(rejoined.visits,3);
+ assert.equal(rejoined.online,1);
  assert.equal((await command(empty,{type:'history'})).value.messages[0].message,'같이 빌자!');
  await command(empty,{type:'leave'});
  const otherFromB=await connect('/api/rooms/'+other,b.cookie);
