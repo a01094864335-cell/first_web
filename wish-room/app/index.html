@@ -215,20 +215,31 @@ header h1{overflow-wrap:anywhere}
 }
 .room.chat-keyboard .chat{padding-bottom:4px}
 
-.special-sheet{margin:auto;width:calc(100% - 28px);max-width:400px;border-radius:20px;padding:22px;background:#fff8e9;max-height:calc(100dvh - 32px);overflow:auto}
-.special-eyebrow{color:#957044;font-size:11px;font-weight:800;margin:0 0 8px}
-.special-sheet h2{font-size:24px;margin:0 0 10px;letter-spacing:-.04em}
-.special-copy{font-size:14px;line-height:1.6;margin:0 0 16px;white-space:pre-line}
-.special-examples{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;list-style:none;padding:0;margin:0 0 14px}
-.special-examples li{padding:12px 3px;text-align:center;background:#f2e9d6;border-radius:12px}
-.special-examples span{display:block;font-size:29px;margin-bottom:7px}
-.special-examples strong{display:block;font-size:12px}
-.special-examples small{display:block;font-size:9px;margin-top:4px;font-weight:500}
-.special-terms{font-size:11px;text-align:center;color:#777062;line-height:1.6}
-.special-watch,.special-later{display:block;width:100%;padding:12px;font-size:14px}
-.special-watch{background:#d97760;color:#fff9ef;border-color:#a95e49;margin-top:14px;min-height:44px}
+.special-sheet{margin:auto auto 0;width:min(100%,480px);max-width:none;border-radius:22px 22px 0 0;padding:16px 0 0;
+  background:#fff8e9;max-height:calc(100dvh - 16px);overflow:auto;text-align:center}
+.special-sheet::backdrop{background:#35241955}
+.special-sheet h2{margin:0 46px 6px;font-size:24px;letter-spacing:-.04em;color:#43291d}
+.special-copy{margin:0 36px 14px;font-size:14px;line-height:1.55;white-space:pre-line}
+.special-copy mark{border-radius:999px;padding:2px 7px;background:#a94736;color:#fff8ec;font-weight:800}
+.special-later{position:absolute;right:7px;top:5px;width:44px;height:44px;padding:0;border:0;background:transparent;font-size:26px;color:#51372a}
+.special-carousel{position:relative}
+.special-track{position:relative;display:flex;gap:10px;margin:0;padding:0 13%;overflow-x:auto;scroll-snap-type:x mandatory;
+  scrollbar-width:none;list-style:none}
+.special-slide{flex:0 0 100%;min-width:0;scroll-snap-align:center;overflow:hidden;
+  border:1px solid #b9a889;border-radius:17px;background:#f5ead3;color:#51372a}
+.special-slide img{display:block;width:100%;height:clamp(110px,33dvh,245px);object-fit:contain}
+.special-slide strong{display:block;padding:7px;font-size:14px}
+.special-arrow{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;padding:0;border:0;background:transparent}
+.special-arrow span{display:grid;place-items:center;width:37px;height:37px;margin:auto;border:1.5px solid #6a4c38;border-radius:50%;
+  background:#fff8e9;font-size:24px;line-height:1}
+.special-prev{left:3%}.special-next{right:3%}
+.special-arrow:disabled{visibility:hidden}
+.special-dots{display:flex;justify-content:center;gap:8px;padding:10px}
+.special-dots span{width:9px;height:9px;border-radius:50%;background:#e1cbb7}
+.special-dots [aria-current=true]{background:#a94736}
+.special-footer{position:sticky;bottom:0;padding:4px 18px max(12px,env(safe-area-inset-bottom));background:#fff8e9}
+.special-watch{width:100%;min-height:46px;padding:9px;background:#aa4838;color:#fff9ef;border-color:#87362a;font-size:15px}
 .special-watch:disabled{opacity:.65}
-.special-later{background:transparent;border:0;color:#777062;font-size:12px;margin-top:3px}
 .special-error{font-size:12px;color:#8b3526}
 .site-info{padding:4px 18px 16px;text-align:center}
 .site-info nav{display:flex;flex-wrap:wrap;justify-content:center;gap:3px 14px}
@@ -397,12 +408,23 @@ header h1{overflow-wrap:anywhere}
 <div class="sheet-actions"><button class="close-theme" type="button">닫기</button></div>
 </dialog>
 <dialog class="special-sheet" aria-labelledby="special-title">
-<p class="special-eyebrow">✦ 더 특별한 소원 응원</p><h2 id="special-title">동작을 더 멋지게!</h2>
-<p class="special-copy">30초 광고를 보고, 3분 동안 특별 동작을 써볼까요?</p>
-<ul class="special-examples"><li><span aria-hidden="true">🫶</span><strong>큰 손하트</strong><small>손을 앞으로 쭉!</small></li><li><span aria-hidden="true">👥</span><strong>8명의 분신</strong><small>함께 펼치는 댑</small></li><li><span aria-hidden="true">🙇</span><strong>그랜절 3번</strong><small>더 크게, 더 간절하게</small></li></ul>
-<p class="special-terms">별 효과 10종 모두 강화 · 3분간 별 소모 없이</p>
+<button class="special-later" type="button" aria-label="닫기">×</button>
+<h2 id="special-title">별 효과 강화</h2>
+<p class="special-copy">별 효과가 <mark>3분</mark> 동안 더 화려해져요!</p>
+<section class="special-carousel" aria-label="강화 동작 미리보기">
+<ul class="special-track" tabindex="0" aria-label="밀어서 다른 동작 보기">
+<li class="special-slide" data-preview="wave"><img alt="" width="280" height="265"><strong>그랜절</strong></li>
+<li class="special-slide" data-preview="rocket"><img alt="" width="280" height="265"><strong>따봉 로켓</strong></li>
+<li class="special-slide" data-preview="echo"><img alt="" width="280" height="265"><strong>분신술</strong></li>
+</ul>
+<button class="special-arrow special-prev" type="button" aria-label="이전 동작"><span aria-hidden="true">‹</span></button>
+<button class="special-arrow special-next" type="button" aria-label="다음 동작"><span aria-hidden="true">›</span></button>
+<div class="special-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+</section>
+<div class="special-footer">
 <p class="special-error" role="status" hidden></p>
-<button class="special-watch" type="button">광고 보고 3분 받기</button><button class="special-later" type="button">나중에 할게요</button>
+<button class="special-watch" type="button">▷ 광고 보고 강화</button>
+</div>
 </dialog>
 <script src="/assets/motion-art.js?v=2"></script>
 <script>
@@ -850,6 +872,45 @@ const specialWatch=document.querySelector('.special-watch');
 const specialTitle=document.querySelector('#special-title');
 const specialCopy=document.querySelector('.special-copy');
 const specialError=document.querySelector('.special-error');
+const specialCarousel=specialSheet.querySelector('.special-carousel');
+const specialTrack=specialSheet.querySelector('.special-track');
+const specialSlides=[...specialTrack.children];
+const specialDots=[...specialSheet.querySelector('.special-dots').children];
+const specialPrev=specialSheet.querySelector('.special-prev');
+const specialNext=specialSheet.querySelector('.special-next');
+const specialOfferCopy=specialCopy.innerHTML;
+let specialSlide=1;
+function renderSpecialPreview(){
+  const showing=specialSheet.open&&!specialCarousel.hidden;
+  specialSlides.forEach((slide,index)=>{
+    const image=slide.querySelector('img');
+    if(showing){
+      const extension=index===specialSlide&&!document.hidden&&!reducedMotion.matches?'gif':'webp';
+      const src='/assets/special-preview-'+slide.dataset.preview+'.'+extension;
+      if(image.getAttribute('src')!==src) image.src=src;
+    }else image.removeAttribute('src');
+    specialDots[index].setAttribute('aria-current',String(index===specialSlide));
+  });
+  specialPrev.disabled=specialSlide===0;
+  specialNext.disabled=specialSlide===specialSlides.length-1;
+}
+function specialSlideOffset(slide){
+  return slide.offsetLeft+(slide.offsetWidth-specialTrack.clientWidth)/2;
+}
+function scrollSpecialPreview(index,animate){
+  specialTrack.scrollTo({left:specialSlideOffset(specialSlides[index]),behavior:animate&&!reducedMotion.matches?'smooth':'instant'});
+}
+specialTrack.addEventListener('scroll',()=>{
+  if(!specialSheet.open||specialCarousel.hidden) return;
+  const distance=slide=>Math.abs(specialSlideOffset(slide)-specialTrack.scrollLeft);
+  const nearest=specialSlides.reduce((best,slide,index)=>distance(slide)<distance(specialSlides[best])?index:best,0);
+  if(nearest!==specialSlide){specialSlide=nearest;renderSpecialPreview();}
+},{passive:true});
+specialPrev.addEventListener('click',()=>scrollSpecialPreview(specialSlide-1,true));
+specialNext.addEventListener('click',()=>scrollSpecialPreview(specialSlide+1,true));
+specialSheet.addEventListener('close',renderSpecialPreview);
+document.addEventListener('visibilitychange',renderSpecialPreview);
+reducedMotion.addEventListener('change',renderSpecialPreview);
 let specialStage='offer',specialClaiming=false,specialTick,specialOfferTimer,offeredSpecial=false;
 const specialActive=()=>performance.now()<special.deadline;
 const specialPrompts=['광고보고 그랜절하기','광고보고 분신술 강화','광고보고 손하트','광고보고 초거대화','광고보고 유성우','광고보고 로켓 점프','광고보고 폭죽 피날레','광고보고 주인공 등장','광고보고 별의 궤도','광고보고 별빛 길'];
@@ -889,10 +950,14 @@ function showSpecialOffer(){
   offeredSpecial=true;
   try{localStorage.setItem('wish-special-offered:'+selfId,'1');}catch{}
   specialStage='offer';specialError.hidden=true;
-  specialTitle.textContent='동작을 더 멋지게!';
-  specialCopy.textContent='30초 광고를 보고, 3분 동안 특별 동작을 써볼까요?';
-  specialWatch.textContent='광고 보고 3분 받기';specialWatch.disabled=false;
+  specialTitle.textContent='별 효과 강화';
+  specialCopy.innerHTML=specialOfferCopy;
+  specialWatch.textContent='▷ 광고 보고 강화';specialWatch.disabled=false;
+  specialCarousel.hidden=false;
+  specialSlide=1;
   specialSheet.showModal();
+  scrollSpecialPreview(specialSlide,false);
+  renderSpecialPreview();
 }
 function maybeOfferSpecial(){
   if(special.uses<3||specialActive()||specialAlreadyOffered()||presence!=='inside'||!ready||specialOfferTimer) return;
@@ -913,6 +978,8 @@ specialWatch.addEventListener('click',async()=>{
   if(specialClaiming) return;
   if(specialStage==='offer'){
     specialStage='gift';
+    specialCarousel.hidden=true;
+    renderSpecialPreview();
     specialTitle.textContent='3분 혜택을 그냥 드려요';
     specialCopy.textContent='지금 볼 수 있는 광고가 없어서\n3분 혜택을 그냥 드려요.\n시작하면 모든 별 효과가 특별해져요!';
     specialWatch.textContent='3분 혜택 시작';

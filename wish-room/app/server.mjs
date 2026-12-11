@@ -46,7 +46,7 @@ const page=readFileSync(new URL('./index.html',import.meta.url));
 const infoPages=new Set(['about','guide','contact','privacy']);
 const infoFiles=new Map([...infoPages].map(name=>['/'+name,{data:readFileSync(new URL('./pages/'+name+'.html',import.meta.url)),type:'text/html; charset=utf-8'}]));
 infoFiles.set('/info.css',{data:readFileSync(new URL('./pages/info.css',import.meta.url)),type:'text/css; charset=utf-8'});
-const staticAssets=new Map(readdirSync(new URL('./assets/',import.meta.url)).map(name=>['/assets/'+name,{data:readFileSync(new URL('./assets/'+name,import.meta.url)),type:name.endsWith('.webp')?'image/webp':name.endsWith('.png')?'image/png':name.endsWith('.json')?'application/json':'text/javascript; charset=utf-8'}]));
+const staticAssets=new Map(readdirSync(new URL('./assets/',import.meta.url)).map(name=>['/assets/'+name,{data:readFileSync(new URL('./assets/'+name,import.meta.url)),type:name.endsWith('.webp')?'image/webp':name.endsWith('.png')?'image/png':name.endsWith('.gif')?'image/gif':name.endsWith('.json')?'application/json':'text/javascript; charset=utf-8'}]));
 const activeRooms=new Map();
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
 const colors=['#ab9ae4','#e99185','#a9cde0','#f2c95e','#a4c180'];
