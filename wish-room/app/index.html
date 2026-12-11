@@ -2235,7 +2235,7 @@ function stopMilestone(){
 }
 function playMilestone(score){
   if((presence!=='inside'&&presence!=='entering')||![100,1000,5000].includes(score)||!milestoneCover.hidden) return;
-  const asset='/assets/milestone-'+score;
+  const asset='/assets/milestone-v2-'+score;
   milestoneVideo.poster=asset+'.webp';
   milestoneCover.hidden=false;
   if(milestoneCover.showPopover) milestoneCover.showPopover();
