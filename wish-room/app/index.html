@@ -84,6 +84,9 @@ header h1{overflow-wrap:anywhere}
 .theme-options button[aria-pressed=true]{background:#efd1b4}
 .theme-swatch{display:block;height:44px;border-radius:8px;background:repeating-linear-gradient(#e5e7d4 0 11px,#cbd0b8 11px 12px,#e5e7d4 12px 14px)}
 .theme-error{font-size:13px;color:#872f25}
+.milestone-cover{position:fixed;inset:0;z-index:10000;width:100%;height:100%;max-width:none;max-height:none;
+  margin:0;padding:0;border:0;background:#181227;overflow:hidden}
+.milestone-cover video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .nickname-sheet{margin:auto;width:min(calc(100% - 32px),360px);border-radius:22px}
 .nickname-preview{display:grid;justify-items:center;gap:4px;margin:12px 0;padding:12px;background:#e9eddf;border-radius:16px}
 .nickname-preview canvas{position:static;width:100px;height:66px}
@@ -426,6 +429,10 @@ header h1{overflow-wrap:anywhere}
 <button class="special-watch" type="button">▷ 광고 보고 강화</button>
 </div>
 </dialog>
+<div class="milestone-cover" popover="manual" hidden>
+<video muted playsinline preload="none" aria-hidden="true"></video>
+<span class="milestone-title" role="status" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></span>
+</div>
 <script src="/assets/motion-art.js?v=2"></script>
 <script>
 const motionArt=window.WishMotionArt.create(()=>requestRoomFrame());
@@ -711,7 +718,7 @@ function finishTransition(entering,ms){
   chat.hidden=!entering;
   nicknameShortcut.hidden=!entering;
   if(entering){updateNickname();void loadChatHistory();maybeOfferSpecial();}
-  else clearChat();
+  else{stopMilestone();clearChat();}
   canvas.tabIndex=entering?0:-1;
   canvas.parentElement.classList.toggle('in-room',entering);
   if(!entering){pendingEffect=null;effectFeedbackAt=-Infinity;specialSheet.close();clearTimeout(specialOfferTimer);specialOfferTimer=undefined;destinations.delete(mine);boosts.delete(mine);effects.delete(mine);setStarOpen(false);}
@@ -2212,7 +2219,36 @@ function forgetPeer(id){
   demoEffects.delete(player);
   peers.delete(id);
 }
+const milestoneCover=document.querySelector('.milestone-cover');
+const milestoneVideo=milestoneCover.querySelector('video');
+const milestoneTitle=milestoneCover.querySelector('.milestone-title');
+let milestoneTimer;
+function stopMilestone(){
+  if(milestoneCover.hidden) return;
+  clearTimeout(milestoneTimer);
+  milestoneCover.hidePopover?.();
+  milestoneCover.hidden=true;
+  milestoneVideo.pause();
+  milestoneVideo.removeAttribute('src');
+  milestoneVideo.load();
+  milestoneTitle.textContent='';
+}
+function playMilestone(score){
+  if((presence!=='inside'&&presence!=='entering')||![100,1000,5000].includes(score)||!milestoneCover.hidden) return;
+  const asset='/assets/milestone-'+score;
+  milestoneVideo.poster=asset+'.webp';
+  milestoneCover.hidden=false;
+  if(milestoneCover.showPopover) milestoneCover.showPopover();
+  else milestoneCover.removeAttribute('popover');
+  milestoneTitle.textContent='우리 방 '+score.toLocaleString('ko-KR')+'점 달성!';
+  milestoneTimer=setTimeout(stopMilestone,5000);
+  if(!reducedMotion.matches){
+    milestoneVideo.src=asset+'.mp4';
+    void milestoneVideo.play().catch(()=>{});
+  }
+}
 function receiveRoomMessage(data){
+  if(data.type==='milestone'){playMilestone(data.score);return;}
   if(data.type==='centerpiece'){applyCenterpiece(data.centerpiece);return;}
   if(data.type==='chat-hint'){
     const player=peers.get(data.id);

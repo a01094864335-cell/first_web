@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {readFileSync,mkdirSync,readdirSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {actions,effects,themes,centerpieces,publicRoomsQuery,recentRoomsQuery,recentRoomIds,chatRetentionMs,chatPageSize,specialRewardMs,enhancedEffectMs,specialStatus} from './rules.mjs';
+import {actions,effects,themes,centerpieces,publicRoomsQuery,recentRoomsQuery,recentRoomIds,chatRetentionMs,chatPageSize,specialRewardMs,enhancedEffectMs,specialStatus,roomMilestone} from './rules.mjs';
 
 const filename=process.env.WISH_DB||resolve('data/wish-room.sqlite');
 if(filename!==':memory:') mkdirSync(dirname(filename),{recursive:true});
@@ -46,7 +46,7 @@ const page=readFileSync(new URL('./index.html',import.meta.url));
 const infoPages=new Set(['about','guide','contact','privacy']);
 const infoFiles=new Map([...infoPages].map(name=>['/'+name,{data:readFileSync(new URL('./pages/'+name+'.html',import.meta.url)),type:'text/html; charset=utf-8'}]));
 infoFiles.set('/info.css',{data:readFileSync(new URL('./pages/info.css',import.meta.url)),type:'text/css; charset=utf-8'});
-const staticAssets=new Map(readdirSync(new URL('./assets/',import.meta.url)).map(name=>['/assets/'+name,{data:readFileSync(new URL('./assets/'+name,import.meta.url)),type:name.endsWith('.webp')?'image/webp':name.endsWith('.png')?'image/png':name.endsWith('.gif')?'image/gif':name.endsWith('.json')?'application/json':'text/javascript; charset=utf-8'}]));
+const staticAssets=new Map(readdirSync(new URL('./assets/',import.meta.url)).map(name=>['/assets/'+name,{data:readFileSync(new URL('./assets/'+name,import.meta.url)),type:name.endsWith('.webp')?'image/webp':name.endsWith('.png')?'image/png':name.endsWith('.gif')?'image/gif':name.endsWith('.mp4')?'video/mp4':name.endsWith('.json')?'application/json':'text/javascript; charset=utf-8'}]));
 const activeRooms=new Map();
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
 const colors=['#ab9ae4','#e99185','#a9cde0','#f2c95e','#a4c180'];
@@ -144,9 +144,26 @@ const server=createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':file.type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});
       return res.end(req.method==='HEAD'?undefined:file.data);
     }
-    if(req.method==='GET'&&staticAssets.has(url.pathname)){
+    if(['GET','HEAD'].includes(req.method)&&staticAssets.has(url.pathname)){
       const file=staticAssets.get(url.pathname);
-      res.writeHead(200,{'Content-Type':file.type,'Cache-Control':'no-cache'});return res.end(file.data);
+      const headers={'Content-Type':file.type,'Cache-Control':'no-cache','Content-Length':file.data.length};
+      if(file.type==='video/mp4'){
+        headers['Accept-Ranges']='bytes';
+        const range=req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
+        if(range){
+          const start=Number(range[1]),end=Math.min(range[2]?Number(range[2]):file.data.length-1,file.data.length-1);
+          if(start>end){
+            res.writeHead(416,{'Content-Range':'bytes */'+file.data.length});
+            return res.end();
+          }
+          headers['Content-Range']=`bytes ${start}-${end}/${file.data.length}`;
+          headers['Content-Length']=end-start+1;
+          res.writeHead(206,headers);
+          return res.end(req.method==='HEAD'?undefined:file.data.subarray(start,end+1));
+        }
+      }
+      res.writeHead(200,headers);
+      return res.end(req.method==='HEAD'?undefined:file.data);
     }
     if(req.method==='GET'&&url.pathname==='/api/rooms'){
       const recent=recentRoomIds(url.searchParams);
@@ -339,8 +356,15 @@ const server=createServer(async(req,res)=>{
       response.effect=player.effect;
       response.action=player.action;
     }else fail(400,'지원하지 않는 동작이에요.');
-    broadcast(live,{type:data.type,...publicPlayer(player),message:data.message,
-      ...(data.type==='tap'?{scores:records(getRoom(id))}:{})});
+    const tally=data.type==='tap'?records(getRoom(id)):null;
+    broadcast(live,{type:data.type,...publicPlayer(player),message:data.message,...(tally?{scores:tally}:{})});
+    const milestone=tally&&roomMilestone(tally);
+    if(milestone){
+      const event={type:'milestone',score:milestone};
+      for(const stream of live.streams){
+        if(live.players.get(stream.id)?.chatTabs.has(stream.tab)) emit(stream.res,event);
+      }
+    }
     return json(res,200,response);
   }catch(error){
     if(!error.status) console.error(error);

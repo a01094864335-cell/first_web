@@ -25,3 +25,8 @@ export const enhancedEffectMs={giant:8000,rain:4200,rocket:4800,confetti:4400,sp
 export function specialStatus(visitor,now=Date.now()){
   return {uses:visitor.effect_uses||0,until:visitor.special_until||0,now,adAvailable:false};
 }
+
+export function roomMilestone(scores){
+  const total=actions.reduce((sum,action)=>sum+scores[action],0);
+  return [100,1000,5000].includes(total)?total:null;
+}

@@ -1,5 +1,5 @@
 import {DurableObject} from 'cloudflare:workers';
-import {actions,effects,themes,centerpieces,publicRoomsQuery,recentRoomsQuery,recentRoomIds,chatRetentionMs,chatPageSize,specialRewardMs,enhancedEffectMs,specialStatus} from '../app/rules.mjs';
+import {actions,effects,themes,centerpieces,publicRoomsQuery,recentRoomsQuery,recentRoomIds,chatRetentionMs,chatPageSize,specialRewardMs,enhancedEffectMs,specialStatus,roomMilestone} from '../app/rules.mjs';
 
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
 const colors=['#ab9ae4','#e99185','#a9cde0','#f2c95e','#a4c180'];
@@ -334,6 +334,13 @@ export class WishRoom extends DurableObject {
     }else reject(400,'지원하지 않는 동작이에요.');
     if(stars!==undefined) this.send({type:'wallet',stars,...(special?{special}:{})},who);
     this.send({type:data.type,...this.publicPlayer(player),message:data.message,...(tally?{scores:tally}:{})});
+    const milestone=tally&&roomMilestone(tally);
+    if(milestone){
+      const event={type:'milestone',score:milestone};
+      for(const stream of this.streams){
+        if(this.players.get(stream.id)?.chatTabs.has(stream.tab)) this.emit(stream,event);
+      }
+    }
     return json({ok:true,...(stars!==undefined?{stars}:{}),...(special?{special}:{}),
       ...(data.type==='effect'?{effect:player.effect,action:player.action}:{})});
   }
