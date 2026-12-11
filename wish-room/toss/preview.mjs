@@ -25,5 +25,9 @@ http.createServer(async(req,res)=>{
     const content=await readFile(file);
     res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.mp4':'video/mp4'})[extname(file)]||'application/octet-stream');
     res.end(content);
-  }catch{res.writeHead(404);res.end('Not found');}
+  }catch{
+    if(res.destroyed||res.writableEnded)return;
+    if(res.headersSent){res.destroy();return;}
+    res.writeHead(req.url.startsWith('/api/')?502:404);res.end('Preview unavailable');
+  }
 }).listen(port,'127.0.0.1',()=>console.log('Preview: http://127.0.0.1:'+port));
