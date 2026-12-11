@@ -1617,6 +1617,19 @@ function requestRoomFrame(when=performance.now()){
   if(delay>2) renderTimer=setTimeout(enqueue,delay);
   else enqueue();
 }
+let avatarScaleAtRest=0,avatarScaleWidth=0;
+function worldScale(width,height){
+  return Math.min(width/390,height/490,1.14);
+}
+function avatarScale(width,height){
+  const current=worldScale(width,height);
+  const typing=touchLayout.matches&&(keyboardOpen||document.activeElement===chatInput);
+  if(!typing||Math.abs(avatarScaleWidth-width)>1){
+    avatarScaleAtRest=current;
+    avatarScaleWidth=width;
+  }
+  return avatarScaleAtRest||current;
+}
 function resizeRoom(){
   measuredCanvas=null;
   requestRoomFrame();
@@ -1650,9 +1663,9 @@ function draw(ms){
   }
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,w,h);
-  const s=Math.min(w/390,h/490,1.14);
+  const s=avatarScale(w,h);
   drawScenery(currentTheme,w,h);
-  drawCenterpiece(w,h,s);
+  drawCenterpiece(w,h,worldScale(w,h));
   drawBoostEffects(ms,w,h,s);
   ownHit=null;
   const feedback=ms-effectFeedbackAt;
@@ -2154,7 +2167,7 @@ function speak(player,message){
   node.textContent=message;
   node.style.left='clamp(66px,'+player[0]*100+'%,calc(100% - 66px))';
   const {width,height}=canvas.getBoundingClientRect();
-  node.style.top=Math.max(79,player[1]*height-41*Math.min(width/390,height/490,1.14))+'px';
+  node.style.top=Math.max(79,player[1]*height-41*avatarScale(width,height))+'px';
   speechLayer.append(node);
   bubbles.set(player,{node,expires:performance.now()+4200});
   requestRoomFrame();
