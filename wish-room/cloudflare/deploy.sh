@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 wrangler() { npx --yes wrangler@4.170.0 "$@"; }
 mkdir -p public
 cp ../app/index.html public/index.html
+cp ../app/ads.txt public/ads.txt
 cp ../app/pages/* public/
 mkdir -p public/assets
 cp ../app/assets/* public/assets/

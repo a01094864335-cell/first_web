@@ -51,7 +51,7 @@ export default {
   async fetch(request,env){
     try{
       const url=new URL(request.url);
-      if(['GET','HEAD'].includes(request.method)&&(url.pathname==='/'||url.pathname.startsWith('/assets/')||['/about','/guide','/contact','/privacy','/info.css'].includes(url.pathname))) return env.ASSETS.fetch(request);
+      if(['GET','HEAD'].includes(request.method)&&(url.pathname==='/'||url.pathname.startsWith('/assets/')||['/about','/guide','/contact','/privacy','/info.css','/ads.txt'].includes(url.pathname))) return env.ASSETS.fetch(request);
       if(request.method==='GET'&&url.pathname==='/healthz'){
         await env.DB.prepare('SELECT id FROM rooms LIMIT 1').first();
         return json({ok:true});
