@@ -28,5 +28,5 @@ export function specialStatus(visitor,now=Date.now()){
 
 export function roomMilestone(scores){
   const total=actions.reduce((sum,action)=>sum+scores[action],0);
-  return [100,1000,5000].includes(total)?total:null;
+  return [25,50,100,500,1000,2500,5000].includes(total)?total:null;
 }

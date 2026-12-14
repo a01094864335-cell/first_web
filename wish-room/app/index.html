@@ -84,6 +84,9 @@ header h1{overflow-wrap:anywhere}
 .theme-options button[aria-pressed=true]{background:#efd1b4}
 .theme-swatch{display:block;height:44px;border-radius:8px;background:repeating-linear-gradient(#e5e7d4 0 11px,#cbd0b8 11px 12px,#e5e7d4 12px 14px)}
 .theme-error{font-size:13px;color:#872f25}
+.milestone-flash{position:absolute;z-index:3;top:10px;left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);
+  margin:0;padding:7px 12px;border-radius:999px;background:#fff5d9;color:#633c25;border:1px solid #ba8c59;
+  font-size:13px;font-weight:800;white-space:nowrap;pointer-events:none}
 .milestone-cover{position:fixed;inset:0;z-index:10000;width:100%;height:100%;max-width:none;max-height:none;
   margin:0;padding:0;border:0;background:#181227;overflow:hidden}
 .milestone-cover video,.milestone-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
@@ -355,10 +358,11 @@ header h1{overflow-wrap:anywhere}
 <span class="bulletin-label">● 속보</span>
 <div class="bulletin-window" tabindex="0" aria-label="흐르는 방 정보">
 <div class="bulletin-track">
-<div class="bulletin-copy"><span data-news="wish"></span><span aria-hidden="true">•</span><span data-news="people"></span><span aria-hidden="true">•</span><b data-news="total"></b></div>
-<div class="bulletin-copy" aria-hidden="true"><span data-news="wish"></span><span aria-hidden="true">•</span><span data-news="people"></span><span aria-hidden="true">•</span><b data-news="total"></b></div>
+<div class="bulletin-copy"><span data-news="wish"></span><span aria-hidden="true">•</span><span data-news="people"></span><span aria-hidden="true">•</span><b data-news="total"></b><span data-news="goal"></span></div>
+<div class="bulletin-copy" aria-hidden="true"><span data-news="wish"></span><span aria-hidden="true">•</span><span data-news="people"></span><span aria-hidden="true">•</span><b data-news="total"></b><span data-news="goal"></span></div>
 </div></div></aside><div class="rank" id="ranking"></div></div></details></div></header>
 <section class="world" aria-label="옷 색이 다른 둥근 캐릭터들이 같은 광장에서 소원 액션을 하는 모습">
+<p class="milestone-flash" role="status" hidden></p>
 <canvas tabindex="-1" aria-label="광장. 바닥을 누르거나 방향키로 이동"></canvas><div class="move-tip" hidden>바닥을 눌러 이동</div><div class="speech-layer" role="log" aria-label="방 채팅 말풍선" aria-live="polite"></div><div class="notice" role="status" hidden></div>
 </section>
 <p class="connection" role="status" hidden></p><div class="gate"><button class="enter">이 방에 입장 ↓</button><small>입장하면 대화에 참여할 수 있어요</small></div>
@@ -721,7 +725,7 @@ function finishTransition(entering,ms){
   chat.hidden=!entering;
   nicknameShortcut.hidden=!entering;
   if(entering){updateNickname();void loadChatHistory();maybeOfferSpecial();}
-  else{stopMilestone();clearChat();}
+  else{stopMilestone();stopPlazaCelebration();clearChat();}
   canvas.tabIndex=entering?0:-1;
   canvas.parentElement.classList.toggle('in-room',entering);
   if(!entering){pendingEffect=null;effectFeedbackAt=-Infinity;specialSheet.close();clearTimeout(specialOfferTimer);specialOfferTimer=undefined;destinations.delete(mine);boosts.delete(mine);effects.delete(mine);setStarOpen(false);}
@@ -1666,6 +1670,74 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden) stopRoomFrames();
   else resizeRoom();
 });
+const milestoneFlash=document.querySelector('.milestone-flash');
+const plazaMilestoneMessages={
+  25:'우리 방 첫 25점!',
+  50:'첫 폭죽까지 50점!',
+  500:'1,000점까지 절반!',
+  2500:'5,000점까지 절반!'
+};
+let plazaCelebration,plazaCelebrationTimer;
+function stopPlazaCelebration(){
+  clearTimeout(plazaCelebrationTimer);
+  plazaCelebration=null;
+  milestoneFlash.hidden=true;
+  requestRoomFrame();
+}
+function celebrateInPlaza(score){
+  plazaCelebration={score,start:performance.now()};
+  milestoneFlash.textContent=plazaMilestoneMessages[score];
+  milestoneFlash.hidden=false;
+  clearTimeout(plazaCelebrationTimer);
+  plazaCelebrationTimer=setTimeout(stopPlazaCelebration,2300);
+  requestRoomFrame();
+}
+function drawPlazaCelebration(ms,w,h,s){
+  if(!plazaCelebration||reducedMotion.matches) return false;
+  const {score,start}=plazaCelebration;
+  const elapsed=(ms-start)/1000;
+  if(elapsed<0||elapsed>=1.8) return false;
+  const colors=['#ffca55','#e98076','#a581d0'];
+  ctx.save();
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  if(score===25){
+    const size=(17+24*Math.sin(Math.PI*elapsed/1.8))*s;
+    ctx.globalAlpha=Math.sin(Math.PI*elapsed/1.8);
+    ctx.fillStyle='#e0a32d';
+    ctx.font='bold '+size+'px system-ui';
+    ctx.fillText('✦',w*.5,h*.49-38*s);
+  }else if(score===50){
+    for(let i=0;i<17;i++){
+      const age=elapsed-i*.028;
+      if(age<0||age>=1.25) continue;
+      ctx.globalAlpha=Math.sin(Math.PI*age/1.25);
+      ctx.fillStyle=colors[i%3];
+      ctx.font=(11+i%4*3)*s+'px system-ui';
+      ctx.fillText('✦',w*(.13+(i*37%100)/135),h*(.12+age*.48));
+    }
+  }else{
+    const origins=score===500?[.5]:[.30,.70];
+    origins.forEach((origin,burst)=>{
+      const age=elapsed-burst*.28;
+      if(age<0||age>=1.2) return;
+      const radius=(1-Math.exp(-4*age))*Math.min(w*.21,93*s);
+      ctx.globalAlpha=1-age/1.2;
+      for(let i=0;i<20;i++){
+        const angle=i*Math.PI/10;
+        const distance=radius*(i%2?.72:1);
+        const x=w*origin+Math.cos(angle)*distance;
+        const y=h*.37+Math.sin(angle)*distance+12*age*age;
+        ctx.fillStyle=colors[(burst+i)%3];
+        ctx.beginPath();
+        ctx.arc(x,y,(i%2?2:3)*s,0,Math.PI*2);
+        ctx.fill();
+      }
+    });
+  }
+  ctx.restore();
+  return true;
+}
 function draw(ms){
   renderFrame=0;
   if(!roomId||document.hidden) return;
@@ -1691,6 +1763,7 @@ function draw(ms){
   drawScenery(currentTheme,w,h);
   drawCenterpiece(w,h,worldScale(w,h));
   drawBoostEffects(ms,w,h,s);
+  const plazaMotion=drawPlazaCelebration(ms,w,h,s);
   ownHit=null;
   const feedback=ms-effectFeedbackAt;
   const showFeedback=presence==='inside'&&!reducedMotion.matches&&feedback>=0&&feedback<320;
@@ -1745,7 +1818,7 @@ function draw(ms){
   let due=nextPoseChange;
   for(const bubble of bubbles.values()) due=Math.min(due,bubble.expires);
   const transition=presence==='entering'||presence==='leaving';
-  const motion=transition||destinations.size||showFeedback||(!reducedMotion.matches&&(demoEffects.size||taps.length||effects.size));
+  const motion=plazaMotion||transition||destinations.size||showFeedback||(!reducedMotion.matches&&(demoEffects.size||taps.length||effects.size));
   for(const start of boosts.values()){
     const age=ms-start;
     due=Math.min(due,start+boostDuration);
@@ -1761,7 +1834,12 @@ function draw(ms){
 function rank(){
   const board=document.querySelector('#ranking');
   const scores=roomScores;
-  updateNews('total','방 누계 '+Object.values(scores).reduce((total,score)=>total+score,0).toLocaleString('ko-KR')+'점');
+  const total=Object.values(scores).reduce((sum,score)=>sum+score,0);
+  updateNews('total','방 누계 '+total.toLocaleString('ko-KR')+'점');
+  const goal=[100,1000,5000].find(score=>score>total);
+  updateNews('goal',total<25?'':total<50?'• 우리 방 첫 25점 달성':goal
+    ?'• '+(goal===100?'첫 폭죽':goal.toLocaleString('ko-KR')+'점')+'까지 '+(goal-total).toLocaleString('ko-KR')+'점'
+    :'• 우리 방 5,000점 달성');
   board.replaceChildren('우리 방 랭킹');
   Object.keys(scores).sort((a,b)=>scores[b]-scores[a]).forEach(action=>{
     const row=document.createElement('span');
@@ -2303,7 +2381,13 @@ milestoneImage.addEventListener('error',()=>{
   else if(src&&milestoneVideo.hidden) milestoneCover.classList.remove('has-art');
 });
 function receiveRoomMessage(data){
-  if(data.type==='milestone'){playMilestone(data.score);return;}
+  if(data.type==='milestone'){
+    if(presence==='inside'||presence==='entering'){
+      if(Object.hasOwn(plazaMilestoneMessages,data.score)) celebrateInPlaza(data.score);
+      else{stopPlazaCelebration();playMilestone(data.score);}
+    }
+    return;
+  }
   if(data.type==='centerpiece'){applyCenterpiece(data.centerpiece);return;}
   if(data.type==='chat-hint'){
     const player=peers.get(data.id);
