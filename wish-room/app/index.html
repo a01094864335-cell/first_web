@@ -86,7 +86,9 @@ header h1{overflow-wrap:anywhere}
 .theme-error{font-size:13px;color:#872f25}
 .milestone-cover{position:fixed;inset:0;z-index:10000;width:100%;height:100%;max-width:none;max-height:none;
   margin:0;padding:0;border:0;background:#181227;overflow:hidden}
-.milestone-cover video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.milestone-cover video,.milestone-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.milestone-title{position:absolute;top:50%;left:0;right:0;text-align:center;color:#fff3d8;font-size:clamp(24px,7vw,44px);font-weight:800}
+.milestone-cover.has-art .milestone-title{width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .nickname-sheet{margin:auto;width:min(calc(100% - 32px),360px);border-radius:22px}
 .nickname-preview{display:grid;justify-items:center;gap:4px;margin:12px 0;padding:12px;background:#e9eddf;border-radius:16px}
 .nickname-preview canvas{position:static;width:100px;height:66px}
@@ -430,8 +432,9 @@ header h1{overflow-wrap:anywhere}
 </div>
 </dialog>
 <div class="milestone-cover" popover="manual" hidden>
-<video muted playsinline preload="none" aria-hidden="true"></video>
-<span class="milestone-title" role="status" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></span>
+<img alt="">
+<video hidden muted playsinline preload="none" aria-hidden="true"></video>
+<span class="milestone-title" role="status"></span>
 </div>
 <script src="/assets/motion-art.js?v=2"></script>
 <script>
@@ -893,13 +896,27 @@ function renderSpecialPreview(){
     const image=slide.querySelector('img');
     if(showing){
       const extension=index===specialSlide&&!document.hidden&&!reducedMotion.matches?'gif':'webp';
-      const src='/assets/special-preview-'+slide.dataset.preview+'.'+extension;
-      if(image.getAttribute('src')!==src) image.src=src;
-    }else image.removeAttribute('src');
+      const src='/assets/preview-v2-'+slide.dataset.preview+'.'+extension;
+      if(image.dataset.requested!==src){
+        image.dataset.requested=src;
+        image.src=src;
+      }
+    }else{
+      delete image.dataset.requested;
+      image.removeAttribute('src');
+    }
     specialDots[index].setAttribute('aria-current',String(index===specialSlide));
   });
   specialPrev.disabled=specialSlide===0;
   specialNext.disabled=specialSlide===specialSlides.length-1;
+}
+for(const slide of specialSlides){
+  const image=slide.querySelector('img');
+  image.addEventListener('error',()=>{
+    if(image.getAttribute('src')?.endsWith('.gif')){
+      image.src='/assets/preview-v2-'+slide.dataset.preview+'.webp';
+    }
+  });
 }
 function specialSlideOffset(slide){
   return slide.offsetLeft+(slide.offsetWidth-specialTrack.clientWidth)/2;
@@ -2221,32 +2238,70 @@ function forgetPeer(id){
 }
 const milestoneCover=document.querySelector('.milestone-cover');
 const milestoneVideo=milestoneCover.querySelector('video');
+const milestoneImage=milestoneCover.querySelector('img');
 const milestoneTitle=milestoneCover.querySelector('.milestone-title');
-let milestoneTimer;
+let milestoneTimer,milestoneLoadTimer,activeMilestone;
 function stopMilestone(){
-  if(milestoneCover.hidden) return;
+  if(!activeMilestone) return;
+  activeMilestone=null;
   clearTimeout(milestoneTimer);
+  clearTimeout(milestoneLoadTimer);
   milestoneCover.hidePopover?.();
   milestoneCover.hidden=true;
+  milestoneCover.classList.remove('has-art');
+  milestoneVideo.hidden=true;
   milestoneVideo.pause();
   milestoneVideo.removeAttribute('src');
   milestoneVideo.load();
+  milestoneImage.removeAttribute('src');
   milestoneTitle.textContent='';
 }
 function playMilestone(score){
-  if((presence!=='inside'&&presence!=='entering')||![100,1000,5000].includes(score)||!milestoneCover.hidden) return;
-  const asset='/assets/milestone-v2-'+score;
-  milestoneVideo.poster=asset+'.webp';
+  if((presence!=='inside'&&presence!=='entering')||![100,1000,5000].includes(score)||activeMilestone) return;
+  const asset='/assets/milestone-v3-'+score;
+  const poster=asset+'.webp';
+  const playback={started:false};
+  activeMilestone=playback;
+  milestoneTitle.textContent='우리 방 '+score.toLocaleString('ko-KR')+'점 달성!';
+  milestoneImage.src=poster;
   milestoneCover.hidden=false;
   if(milestoneCover.showPopover) milestoneCover.showPopover();
   else milestoneCover.removeAttribute('popover');
-  milestoneTitle.textContent='우리 방 '+score.toLocaleString('ko-KR')+'점 달성!';
-  milestoneTimer=setTimeout(stopMilestone,5000);
-  if(!reducedMotion.matches){
-    milestoneVideo.src=asset+'.mp4';
-    void milestoneVideo.play().catch(()=>{});
-  }
+  const start=()=>{
+    if(activeMilestone!==playback||playback.started) return false;
+    playback.started=true;
+    clearTimeout(milestoneLoadTimer);
+    milestoneTimer=setTimeout(stopMilestone,5000);
+    return true;
+  };
+  if(reducedMotion.matches){start();return;}
+  const fallback=()=>{
+    if(activeMilestone!==playback||playback.fallback) return;
+    playback.fallback=true;
+    start();
+    milestoneVideo.hidden=true;
+    milestoneVideo.pause();
+    milestoneImage.src=asset+'-motion.webp';
+  };
+  milestoneVideo.onplaying=()=>{
+    if(!playback.fallback&&start()){
+      milestoneVideo.hidden=false;
+      milestoneCover.classList.add('has-art');
+    }
+  };
+  milestoneVideo.onerror=fallback;
+  milestoneVideo.muted=true;
+  milestoneVideo.src=asset+'.mp4';
+  milestoneVideo.hidden=false;
+  milestoneLoadTimer=setTimeout(fallback,1200);
+  void milestoneVideo.play().catch(fallback);
 }
+milestoneImage.addEventListener('load',()=>milestoneCover.classList.add('has-art'));
+milestoneImage.addEventListener('error',()=>{
+  const src=milestoneImage.getAttribute('src');
+  if(src?.endsWith('-motion.webp')) milestoneImage.src=src.replace('-motion.webp','.webp');
+  else if(src&&milestoneVideo.hidden) milestoneCover.classList.remove('has-art');
+});
 function receiveRoomMessage(data){
   if(data.type==='milestone'){playMilestone(data.score);return;}
   if(data.type==='centerpiece'){applyCenterpiece(data.centerpiece);return;}
