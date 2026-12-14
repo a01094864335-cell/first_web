@@ -84,6 +84,16 @@ header h1{overflow-wrap:anywhere}
 .theme-options button[aria-pressed=true]{background:#efd1b4}
 .theme-swatch{display:block;height:44px;border-radius:8px;background:repeating-linear-gradient(#e5e7d4 0 11px,#cbd0b8 11px 12px,#e5e7d4 12px 14px)}
 .theme-error{font-size:13px;color:#872f25}
+.room-goal{position:absolute;z-index:3;top:8px;left:50%;transform:translateX(-50%);width:min(285px,calc(100% - 24px));
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 8px;padding:7px 10px;border-radius:12px;
+  border:1px solid #cbad83;background:#fff8e9f5;color:#533526;font-size:12px;pointer-events:none}
+.room-goal strong{font-size:12px;overflow-wrap:anywhere}
+.room-goal span{font-variant-numeric:tabular-nums;white-space:nowrap}
+.room-goal progress{grid-column:1/-1;width:100%;height:5px;border:0;border-radius:999px;background:#e7d7bf;appearance:none}
+.room-goal progress::-webkit-progress-bar{background:#e7d7bf;border-radius:999px}
+.room-goal progress::-webkit-progress-value{background:#ad563c;border-radius:999px}
+.room-goal progress::-moz-progress-bar{background:#ad563c;border-radius:999px}
+.room-goal:not([hidden])+.milestone-flash{top:61px}
 .milestone-flash{position:absolute;z-index:3;top:10px;left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);
   margin:0;padding:7px 12px;border-radius:999px;background:#fff5d9;color:#633c25;border:1px solid #ba8c59;
   font-size:13px;font-weight:800;white-space:nowrap;pointer-events:none}
@@ -362,6 +372,10 @@ header h1{overflow-wrap:anywhere}
 <div class="bulletin-copy" aria-hidden="true"><span data-news="wish"></span><span aria-hidden="true">•</span><span data-news="people"></span><span aria-hidden="true">•</span><b data-news="total"></b><span data-news="goal"></span></div>
 </div></div></aside><div class="rank" id="ranking"></div></div></details></div></header>
 <section class="world" aria-label="옷 색이 다른 둥근 캐릭터들이 같은 광장에서 소원 액션을 하는 모습">
+<div class="room-goal" hidden>
+<strong class="room-goal-label"></strong><span class="room-goal-score" aria-hidden="true"></span>
+<progress aria-label="다음 폭죽까지 방 누계 진행률" max="100" value="0"></progress>
+</div>
 <p class="milestone-flash" role="status" hidden></p>
 <canvas tabindex="-1" aria-label="광장. 바닥을 누르거나 방향키로 이동"></canvas><div class="move-tip" hidden>바닥을 눌러 이동</div><div class="speech-layer" role="log" aria-label="방 채팅 말풍선" aria-live="polite"></div><div class="notice" role="status" hidden></div>
 </section>
@@ -723,6 +737,7 @@ function finishTransition(entering,ms){
   bottomTools.hidden=!entering;
   updatePower(ms);
   chat.hidden=!entering;
+  roomGoal.hidden=!entering;
   nicknameShortcut.hidden=!entering;
   if(entering){updateNickname();void loadChatHistory();maybeOfferSpecial();}
   else{stopMilestone();stopPlazaCelebration();clearChat();}
@@ -1831,12 +1846,23 @@ function draw(ms){
   if(motion) due=Math.min(due,ms+frameInterval);
   if(Number.isFinite(due)) requestRoomFrame(due);
 }
+const roomGoal=document.querySelector('.room-goal');
+const roomGoalLabel=roomGoal.querySelector('.room-goal-label');
+const roomGoalScore=roomGoal.querySelector('.room-goal-score');
+const roomGoalProgress=roomGoal.querySelector('progress');
 function rank(){
   const board=document.querySelector('#ranking');
   const scores=roomScores;
   const total=Object.values(scores).reduce((sum,score)=>sum+score,0);
   updateNews('total','방 누계 '+total.toLocaleString('ko-KR')+'점');
   const goal=[100,1000,5000].find(score=>score>total);
+  const formattedTotal=total.toLocaleString('ko-KR');
+  roomGoalLabel.textContent=goal
+    ? (goal===100?'첫 폭죽':'다음 폭죽')+'까지 '+(goal-total).toLocaleString('ko-KR')+'점'
+    : '모든 폭죽 목표 달성!';
+  roomGoalScore.textContent=goal?formattedTotal+' / '+goal.toLocaleString('ko-KR'):formattedTotal+'점';
+  roomGoalProgress.max=goal??5000;
+  roomGoalProgress.value=Math.min(total,roomGoalProgress.max);
   updateNews('goal',total<25?'':total<50?'• 우리 방 첫 25점 달성':goal
     ?'• '+(goal===100?'첫 폭죽':goal.toLocaleString('ko-KR')+'점')+'까지 '+(goal-total).toLocaleString('ko-KR')+'점'
     :'• 우리 방 5,000점 달성');
