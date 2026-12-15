@@ -39,3 +39,65 @@ window.WishToss.setNavigation(()=>{
   if(roomId){navigateRoom(null);return;}
   void window.WishToss.close();
 },()=>{document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());navigateRoom(null);});
+
+async function shareTossRoom(score){
+  if(!roomId) return;
+  const progress=ready?roomGoalLabel.textContent:'';
+  const caption=score
+    ? '우리 방 누계 '+score.toLocaleString('ko-KR')+'점! 폭죽 터뜨렸어요 🎆'
+    : progress.endsWith('점')?progress+' 남았어. 같이 채울래?':'소원방에서 함께 소원 빌어요.';
+  try{await window.WishToss.share(roomId,roomTitle,caption);}
+  catch{showNotice('공유를 열지 못했어요. 잠시 후 다시 시도해 주세요.');}
+}
+
+const milestoneShare=document.createElement('button');
+milestoneShare.type='button';
+milestoneShare.className='toss-milestone-share';
+milestoneShare.hidden=true;
+document.querySelector('.world').append(milestoneShare);
+let milestoneShareTimer;
+function hideTossMilestoneShare(){
+  clearTimeout(milestoneShareTimer);
+  milestoneShare.hidden=true;
+}
+function offerTossMilestoneShare(score){
+  if(presence!=='inside') return;
+  milestoneShare.textContent=score.toLocaleString('ko-KR')+'점 폭죽 공유하기';
+  milestoneShare.onclick=()=>void shareTossRoom(score);
+  milestoneShare.hidden=false;
+  clearTimeout(milestoneShareTimer);
+  milestoneShareTimer=setTimeout(hideTossMilestoneShare,10000);
+}
+
+const recentRoomLink=document.createElement('button');
+recentRoomLink.type='button';
+recentRoomLink.className='toss-recent-room';
+recentRoomLink.hidden=true;
+const recentRoomLabel=document.createElement('strong');
+const recentRoomProgress=document.createElement('small');
+recentRoomLink.append(recentRoomLabel,recentRoomProgress);
+document.querySelector('.home .browse').before(recentRoomLink);
+let recentRoomRequest=0;
+async function refreshTossRecentRoom(){
+  const request=++recentRoomRequest;
+  recentRoomLink.hidden=true;
+  if(roomId||!visits.length) return;
+  const params=new URLSearchParams();
+  for(const visit of visits) params.append('recent',visit.id);
+  try{
+    const response=await fetch('/api/rooms?'+params);
+    if(!response.ok||request!==recentRoomRequest) return;
+    const {rooms}=await response.json();
+    if(request!==recentRoomRequest) return;
+    const openRooms=new Map(rooms.filter(room=>!room.closed).map(room=>[room.id,room]));
+    const recent=visits.map(visit=>openRooms.get(visit.id)).find(Boolean);
+    if(!recent) return;
+    const goal=[100,1000,5000].find(score=>score>recent.total);
+    recentRoomLabel.textContent='최근 방 이어하기 · '+recent.title;
+    recentRoomProgress.textContent=goal
+      ?(goal===100?'첫 폭죽':'다음 폭죽')+'까지 '+(goal-recent.total).toLocaleString('ko-KR')+'점'
+      :'모든 폭죽 목표 달성!';
+    recentRoomLink.onclick=()=>navigateRoom(recent.id,recent.title);
+    recentRoomLink.hidden=false;
+  }catch{/* The regular room list is still available. */}
+}

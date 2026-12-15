@@ -19,10 +19,10 @@ const platform=window.WishToss={
     const headers=new Headers(options.headers);headers.set('Authorization','Bearer '+state.token);
     return nativeFetch(apiOrigin+url.pathname+url.search,{...options,headers,credentials:'omit'});
   },
-  async share(id,title){
+  async share(id,title,caption){
     const path='intoss://wish-room?'+new URLSearchParams({room:id,wish:title});
     const link=await Share.createLink({path});
-    await Share.sendMessage({message:title+' — 소원방에서 함께 응원해요\n'+link});
+    await Share.sendMessage({message:title+' — '+caption+'\n'+link});
   },
   setNavigation(back,home){
     graniteEvent.addEventListener('backEvent',{onEvent:back});

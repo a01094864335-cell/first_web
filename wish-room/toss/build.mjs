@@ -20,12 +20,15 @@ replace('<script>\nconst motionArt','<script src="/toss-platform.js"></script>\n
 html=html.replaceAll('이번 주 로또 1등','소중한 사람들의 행복');
 html=html.replaceAll('광고보고 ','무료 체험 · ').replaceAll('광고 보고 강화','특별 동작 무료 체험');
 replace('지금 볼 수 있는 광고가 없어서\\n3분 혜택을 그냥 드려요.','출시 기념으로\\n3분 혜택을 무료로 드려요.');
-replace("document.querySelector('.invite').addEventListener('click',()=>{\n  roomMenu.open=false;\n  inviteInput.value=roomUrl(roomId,roomTitle);\n  copyNote.textContent='';\n  inviteSheet.showModal();\n});", "document.querySelector('.invite').addEventListener('click',()=>{roomMenu.open=false;void window.WishToss.share(roomId,roomTitle).catch(()=>showNotice('공유를 열지 못했어요. 잠시 후 다시 시도해 주세요.'));});");
+replace("document.querySelector('.invite').addEventListener('click',()=>{\n  roomMenu.open=false;\n  inviteInput.value=roomUrl(roomId,roomTitle);\n  copyNote.textContent='';\n  inviteSheet.showModal();\n});", "document.querySelector('.invite').addEventListener('click',()=>{roomMenu.open=false;void shareTossRoom();});");
 replace("mute.textContent=muted.has(id)?'채팅 보기':'채팅 숨기기';", "mute.textContent=muted.has(id)?'차단 해제':'대화 차단';");
 replace("mute.addEventListener('click',()=>{", "mute.addEventListener('click',async()=>{\n      mute.disabled=true;\n      try{await command({type:muted.has(id)?'unblock':'block',target:id});}catch(error){report(error);mute.disabled=false;return;}");
 replace('    row.append(mute);', "    row.append(mute);\n    const reportButton=document.createElement('button');reportButton.textContent='신고';reportButton.onclick=()=>openSafetyReport(id,player[4]);row.append(reportButton);");
 replace('    selfId=data.self;', '    selfId=data.self;\n    muted.clear();for(const id of data.blocked||[])muted.add(id);');
 replace('      row.append(pack);', "      row.append(pack);\n      if(entry.id!==selfId){const button=document.createElement('button');button.className='chat-report';button.textContent='신고';button.setAttribute('aria-label',entry.nickname+' 님의 대화 신고');button.onclick=()=>openSafetyReport(entry.id,entry.nickname,entry.seq);row.append(button);}");
+replace('milestoneTimer=setTimeout(stopMilestone,5000);','milestoneTimer=setTimeout(()=>{stopMilestone();offerTossMilestoneShare(score);},5000);');
+replace('  chat.hidden=!entering;', '  chat.hidden=!entering;\n  if(!entering) hideTossMilestoneShare();');
+replace("  document.querySelector('.room').hidden=!id;", "  document.querySelector('.room').hidden=!id;\n  refreshTossRecentRoom();");
 replace('readRoute();\n</script>',(await readFile('addon.js','utf8'))+'\nreadRoute();\n})().catch(()=>window.WishToss.fail());\n</script>');
 await writeFile('dist/index.html',html);
 for(const page of ['about','guide','contact','privacy']){
