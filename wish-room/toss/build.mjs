@@ -14,7 +14,7 @@ function replace(from,to){
 }
 html=html.replace(/<meta name="google-adsense-account"[^>]*>/g,'');
 replace('initial-scale=1,viewport-fit=cover','initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover');
-replace('<main class="home" hidden>','<p id="toss-status" role="status" style="padding:24px;text-align:center">소원방을 준비하고 있어요…</p>\n<main class="home" hidden>');
+replace('<main class="home">','<p id="toss-status" role="status" style="padding:24px;text-align:center">소원방을 준비하고 있어요…</p>\n<main class="home" hidden>');
 replace('</style>',await readFile('toss.css','utf8')+'\n</style>');
 replace('<script>\nconst motionArt','<script src="/toss-platform.js"></script>\n<script>\n(async()=>{\nawait window.WishToss.ready;\ndocument.getElementById("toss-status").hidden=true;\nconst fetch=window.WishToss.fetch,EventSource=window.WishToss.EventSource,localStorage=window.WishToss.storage;\nconst motionArt');
 html=html.replaceAll('이번 주 로또 1등','소중한 사람들의 행복');

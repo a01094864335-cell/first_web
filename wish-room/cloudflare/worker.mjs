@@ -54,6 +54,21 @@ const appHandler={
   async fetch(request,env){
     try{
       const url=new URL(request.url);
+      if(request.method==='GET'&&url.hostname==='wish-room.com'&&url.pathname==='/'){
+        const response=await env.ASSETS.fetch(request);
+        const verification=[
+          ['google-site-verification',env.GOOGLE_SITE_VERIFICATION],
+          ['naver-site-verification',env.NAVER_SITE_VERIFICATION]
+        ].filter(([,value])=>typeof value==='string'&&/^[a-zA-Z0-9_-]+$/.test(value));
+        if(!response.ok||!verification.length) return response;
+        return new HTMLRewriter().on('head',{
+          element(head){
+            for(const [name,value] of verification){
+              head.append('<meta name="'+name+'" content="'+value+'">',{html:true});
+            }
+          }
+        }).transform(response);
+      }
       if(['GET','HEAD'].includes(request.method)&&(url.pathname==='/'||url.pathname.startsWith('/assets/')||['/about','/guide','/contact','/privacy','/info.css','/ads.txt','/robots.txt','/sitemap.xml'].includes(url.pathname))) return env.ASSETS.fetch(request);
       if(request.method==='GET'&&url.pathname==='/healthz'){
         await env.DB.prepare('SELECT id FROM rooms LIMIT 1').first();
