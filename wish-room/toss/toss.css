@@ -1,0 +1,14 @@
+/* The native Toss navigation owns back/home/close. */
+:root{color-scheme:light;--toss-safe-bottom:0px}
+.room-home{display:none}
+.room{padding-bottom:var(--toss-safe-bottom)}
+.home{padding-bottom:calc(20px + var(--toss-safe-bottom))}
+dialog{padding-bottom:calc(20px + var(--toss-safe-bottom));max-height:85svh;overflow:auto}
+.chat-list li{display:flex;align-items:center;gap:6px}
+.chat-list li>div{flex:1;min-width:0}
+.chat-report{padding:5px 8px;font-size:11px;flex:none}
+.chat-feed:not(.expanded) .chat-report{display:none}
+select{width:100%;font:inherit;padding:10px;border:1px solid #625b50;border-radius:9px;background:#fffdf7}
+.policy-content{line-height:1.7;font-size:14px}
+.policy-content h1{font-size:24px}.policy-content h2{font-size:18px;margin-top:24px}
+.policy-sheet{max-height:85svh;overflow:auto}

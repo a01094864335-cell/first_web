@@ -1,4 +1,5 @@
 import {DurableObject} from 'cloudflare:workers';
+import {tossOrigins,tokenHash,withCors} from './toss-transport.mjs';
 import {actions,effects,themes,centerpieces,publicRoomsQuery,recentRoomsQuery,recentRoomIds,chatRetentionMs,chatPageSize,specialRewardMs,enhancedEffectMs,specialStatus,roomMilestone} from '../app/rules.mjs';
 
 const seats=[[.42,.82],[.59,.76],[.25,.70],[.67,.54],[.32,.47],[.51,.42],[.73,.32],[.24,.33],[.81,.68],[.19,.55],[.51,.66],[.68,.84]];
@@ -34,7 +35,7 @@ async function body(request){
   }catch{reject(400,'요청을 읽을 수 없어요.');}
 }
 async function identify(request,db){
-  const id=request.headers.get('cookie')?.match(/(?:^|;\s*)wish_guest=([a-f0-9-]{36})(?:;|$)/)?.[1];
+  const id=request.headers.get('x-wish-session-visitor')||request.headers.get('cookie')?.match(/(?:^|;\s*)wish_guest=([a-f0-9-]{36})(?:;|$)/)?.[1];
   const existing=id&&await db.prepare('SELECT * FROM visitors WHERE id=?').bind(id).first();
   if(existing) return [existing,null];
   const player=crypto.randomUUID();
@@ -44,9 +45,11 @@ async function identify(request,db){
   return [guest,'wish_guest='+guest.id+'; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000'+secure];
 }
 
-export default {
+const appHandler={
   async scheduled(_event,env){
     await env.DB.prepare('DELETE FROM room_chat WHERE created<=?').bind(Date.now()-chatRetentionMs).run();
+    await env.DB.prepare('DELETE FROM guest_sessions WHERE expires<=?').bind(Date.now()).run();
+    await env.DB.prepare('DELETE FROM safety_reports WHERE created<=?').bind(Date.now()-30*86400000).run();
   },
   async fetch(request,env){
     try{
@@ -77,9 +80,10 @@ export default {
       const events=route[2]==='events'&&request.method==='GET';
       const command=route[2]==='command'&&request.method==='POST';
       if(!create&&!events&&!command) reject(405,'지원하지 않는 요청이에요.');
-      if(request.method==='POST'&&request.headers.has('origin')&&request.headers.get('origin')!==url.origin) reject(403,'요청 출처를 확인해 주세요.');
+      if(request.method==='POST'&&request.headers.has('origin')&&request.headers.get('origin')!==url.origin&&!tossOrigins.has(request.headers.get('origin'))) reject(403,'요청 출처를 확인해 주세요.');
       const data=request.method==='POST'?await body(request):null;
       const [visitor,cookie]=await identify(request,env.DB);
+      if((await env.DB.prepare('SELECT until FROM user_suspensions WHERE player=?').bind(visitor.player).first('until'))>Date.now()) reject(403,'운영정책 위반으로 이용이 제한됐어요. 문의: jiohn123@naver.com');
       let response;
       if(create){
         const title=clean(data.title,36);
@@ -104,6 +108,42 @@ export default {
       headers.set('Set-Cookie',cookie);
       return new Response(response.body,{status:response.status,headers});
     }catch(error){return errorResponse(error);}
+  }
+};
+
+export default {
+  scheduled:appHandler.scheduled,
+  async fetch(request,env){
+    const origin=request.headers.get('origin'),url=new URL(request.url);
+    try{
+      const headers=new Headers(request.headers);
+      // Never trust a visitor identifier supplied directly by a client.
+      headers.delete('x-wish-session-visitor');
+      if(request.method==='OPTIONS'&&url.pathname.startsWith('/api/')){
+        return withCors(new Response(null,{status:tossOrigins.has(origin)?204:403}),origin);
+      }
+      if(url.pathname==='/api/toss/session'){
+        if(request.method!=='POST'||!tossOrigins.has(origin)) reject(403,'앱에서 다시 시도해 주세요.');
+        await body(request);
+        const bytes=crypto.getRandomValues(new Uint8Array(32));
+        const token=Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
+        const visitor=crypto.randomUUID(),player=crypto.randomUUID();
+        await env.DB.batch([
+          env.DB.prepare('INSERT INTO visitors(id,player,nickname) VALUES(?,?,?)').bind(visitor,player,'소원친구 '+player.slice(0,4).toUpperCase()),
+          env.DB.prepare('INSERT INTO guest_sessions VALUES(?,?,?)').bind(await tokenHash(token),visitor,Date.now()+365*86400000)
+        ]);
+        return withCors(json({token},201),origin);
+      }
+      if(headers.has('authorization')){
+        if(!tossOrigins.has(origin)) reject(403,'요청 출처를 확인해 주세요.');
+        const token=headers.get('authorization').match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+        const visitor=token&&await env.DB.prepare('SELECT visitor FROM guest_sessions WHERE token_hash=? AND expires>?').bind(await tokenHash(token),Date.now()).first('visitor');
+        if(!visitor) reject(401,'이용 정보가 만료됐어요. 앱을 닫았다가 다시 열어 주세요.');
+        headers.set('x-wish-session-visitor',visitor);
+        headers.delete('cookie');
+      }else if(tossOrigins.has(origin)&&url.pathname.startsWith('/api/')) reject(401,'앱 이용 정보를 확인할 수 없어요.');
+      return withCors(await appHandler.fetch(new Request(request,{headers}),env),origin);
+    }catch(error){return withCors(errorResponse(error),origin);}
   }
 };
 
@@ -169,8 +209,8 @@ export class WishRoom extends DurableObject {
     }
   }
 
-  connect(room,visitor,blockedUntil,tab){
-    const stream={id:visitor.player,tab};
+  connect(room,visitor,blockedUntil,tab,blocked=[]){
+    const stream={id:visitor.player,tab,blocked:new Set(blocked)};
     const player=this.players.get(stream.id);
     if(player&&player.disconnect){
       clearTimeout(player.disconnect);
@@ -182,7 +222,7 @@ export class WishRoom extends DurableObject {
         stream.controller=controller;
         this.streams.add(stream);
         this.emit(stream,{type:'snapshot',self:stream.id,nickname:visitor.nickname,title:room.title,theme:room.theme,centerpiece:room.centerpiece,owner:room.owner===visitor.id,
-          closed:!!room.closed,blockedUntil,stars:visitor.stars,special:specialStatus(visitor),scores:scores(room),
+          closed:!!room.closed,blockedUntil,blocked,stars:visitor.stars,special:specialStatus(visitor),scores:scores(room),
           players:[...this.players.values()].map(member=>this.publicPlayer(member))});
         stream.heartbeat=setInterval(()=>{
           try{controller.enqueue(encoder.encode(': ping\n\n'));}catch{this.detach(stream);}
@@ -203,7 +243,10 @@ export class WishRoom extends DurableObject {
     const who=visitor.player;
     const now=Date.now();
     const restriction=()=>db.prepare('SELECT until FROM kicks WHERE room=? AND player=?').bind(id,who).first('until');
-    if(request.method==='GET') return this.connect(room,visitor,(await restriction())??0,new URL(request.url).searchParams.get('tab'));
+    if(request.method==='GET'){
+      const {results}=await db.prepare('SELECT target FROM user_blocks WHERE visitor=?').bind(visitor.id).all();
+      return this.connect(room,visitor,(await restriction())??0,new URL(request.url).searchParams.get('tab'),results.map(row=>row.target));
+    }
     if(room.closed) reject(410,'방장이 닫은 소원방이에요.');
     const data=await request.json();
     if(data.type==='centerpiece'){
@@ -263,6 +306,28 @@ export class WishRoom extends DurableObject {
       return json({player:this.publicPlayer(player),stars:visitor.stars,special:specialStatus(visitor)});
     }
     if(!player) reject(403,'먼저 소원방에 입장해 주세요.');
+    if(['block','unblock','report'].includes(data.type)){
+      if(!player.chatTabs.has(data.tab)) reject(403,'먼저 소원방에 입장해 주세요.');
+      if(!uuid.test(data.target??'')||data.target===who) reject(400,'대상을 확인해 주세요.');
+      const target=await db.prepare('SELECT player FROM visitors WHERE player=?').bind(data.target).first();
+      if(!target) reject(404,'이용자를 찾을 수 없어요.');
+      if(data.type==='block'||data.type==='unblock'){
+        await db.prepare(data.type==='block'?'INSERT OR IGNORE INTO user_blocks VALUES(?,?)':'DELETE FROM user_blocks WHERE visitor=? AND target=?').bind(visitor.id,data.target).run();
+        for(const stream of this.streams) if(stream.id===who){
+          if(data.type==='block') stream.blocked.add(data.target);else stream.blocked.delete(data.target);
+        }
+        return json({ok:true});
+      }
+      if(!['욕설·괴롭힘','성적·불법 콘텐츠','개인정보 노출','스팸·사기','기타'].includes(data.reason)) reject(400,'신고 사유를 선택해 주세요.');
+      const entry=Number.isSafeInteger(data.seq)?await db.prepare('SELECT seq,message FROM room_chat WHERE seq=? AND room=? AND player=? AND created>?').bind(data.seq,id,data.target,now-chatRetentionMs).first():null;
+      if(data.seq!==undefined&&!entry) reject(404,'만료된 대화예요. 참가자 신고를 이용해 주세요.');
+      if(!entry&&!this.players.has(data.target)) reject(404,'현재 방의 참가자를 선택해 주세요.');
+      const count=await db.prepare('SELECT count(*) AS n FROM safety_reports WHERE reporter=? AND created>?').bind(visitor.id,now-3600000).first('n');
+      if(count>=5) reject(429,'신고가 접수되어 있어요. 잠시 후 다시 시도해 주세요.');
+      const reportId=crypto.randomUUID();
+      await db.prepare('INSERT INTO safety_reports(id,reporter,room,target,message_seq,message,reason,created) VALUES(?,?,?,?,?,?,?,?)').bind(reportId,visitor.id,id,data.target,entry?.seq??null,entry?.message??null,data.reason,now).run();
+      return json({ok:true,reportId});
+    }
     if(['chat','history'].includes(data.type)&&!player.chatTabs.has(data.tab)) reject(403,'먼저 소원방에 입장해 주세요.');
     if(data.type==='special-reward'){
       if(!player.chatTabs.has(data.tab)) reject(403,'먼저 소원방에 입장해 주세요.');
@@ -292,7 +357,7 @@ export class WishRoom extends DurableObject {
       const before=data.before===undefined?Number.MAX_SAFE_INTEGER:data.before;
       if(!Number.isSafeInteger(before)||before<=0) reject(400,'채팅 조회 위치를 확인해 주세요.');
       await db.prepare('DELETE FROM room_chat WHERE room=? AND created<=?').bind(id,now-chatRetentionMs).run();
-      const {results}=await db.prepare('SELECT seq,player AS id,nickname,message,created FROM room_chat WHERE room=? AND created>? AND seq<? ORDER BY seq DESC LIMIT ?').bind(id,now-chatRetentionMs,before,chatPageSize+1).all();
+      const {results}=await db.prepare('SELECT seq,player AS id,nickname,message,created FROM room_chat WHERE room=? AND created>? AND seq<? AND NOT EXISTS (SELECT 1 FROM user_blocks WHERE visitor=? AND target=room_chat.player) ORDER BY seq DESC LIMIT ?').bind(id,now-chatRetentionMs,before,visitor.id,chatPageSize+1).all();
       const messages=results.slice(0,chatPageSize);
       const nextBefore=messages.at(-1)?.seq??null;
       return json({messages:messages.reverse(),hasMore:results.length>chatPageSize,nextBefore,now});
@@ -309,6 +374,7 @@ export class WishRoom extends DurableObject {
       player.lastChat=now;
       const entry=await find.first();
       for(const stream of this.streams){
+        if(stream.blocked.has(who)) continue;
         this.emit(stream,this.players.get(stream.id)?.chatTabs.has(stream.tab)
           ?{type:'chat',...entry}:{type:'chat-hint',id:who});
       }
