@@ -1,4 +1,5 @@
 import {DurableObject} from 'cloudflare:workers';
+import robots from '../app/pages/robots.txt';
 import {tossOrigins,tokenHash,withCors} from './toss-transport.mjs';
 import {actions,effects,themes,centerpieces,publicRoomsQuery,recentRoomsQuery,recentRoomIds,chatRetentionMs,chatPageSize,specialRewardMs,enhancedEffectMs,specialStatus,roomMilestone} from '../app/rules.mjs';
 
@@ -54,6 +55,11 @@ const appHandler={
   async fetch(request,env){
     try{
       const url=new URL(request.url);
+      if(['GET','HEAD'].includes(request.method)&&url.pathname==='/robots.txt'){
+        return new Response(request.method==='HEAD'?null:robots,{
+          headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=300'}
+        });
+      }
       if(request.method==='GET'&&url.hostname==='wish-room.com'&&url.pathname==='/'){
         const response=await env.ASSETS.fetch(request);
         const verification=[
@@ -69,7 +75,7 @@ const appHandler={
           }
         }).transform(response);
       }
-      if(['GET','HEAD'].includes(request.method)&&(url.pathname==='/'||url.pathname.startsWith('/assets/')||['/about','/guide','/contact','/privacy','/info.css','/ads.txt','/robots.txt','/sitemap.xml'].includes(url.pathname))) return env.ASSETS.fetch(request);
+      if(['GET','HEAD'].includes(request.method)&&(url.pathname==='/'||url.pathname.startsWith('/assets/')||['/about','/guide','/contact','/privacy','/info.css','/ads.txt','/sitemap.xml'].includes(url.pathname))) return env.ASSETS.fetch(request);
       if(request.method==='GET'&&url.pathname==='/healthz'){
         await env.DB.prepare('SELECT id FROM rooms LIMIT 1').first();
         return json({ok:true});
