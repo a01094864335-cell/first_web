@@ -738,6 +738,7 @@ function movePlayers(ms,width,height){
   }
 }
 const taps = [];
+let ownActionRevision=0;
 let poseStart = performance.now();
 let presence = 'outside';
 let transitionStart = 0;
@@ -780,7 +781,7 @@ function finishTransition(entering,ms){
   else{stopMilestone();stopPlazaCelebration();clearStarGuide();clearChat();}
   canvas.tabIndex=entering?0:-1;
   canvas.parentElement.classList.toggle('in-room',entering);
-  if(!entering){pendingEffect=null;effectFeedbackAt=-Infinity;specialSheet.close();clearTimeout(specialOfferTimer);specialOfferTimer=undefined;destinations.delete(mine);boosts.delete(mine);effects.delete(mine);setStarOpen(false);}
+  if(!entering){taps.length=0;pendingEffect=null;effectFeedbackAt=-Infinity;specialSheet.close();clearTimeout(specialOfferTimer);specialOfferTimer=undefined;destinations.delete(mine);boosts.delete(mine);effects.delete(mine);setStarOpen(false);}
   updateCount();
   leave.hidden=!entering;
   enter.disabled=false;
@@ -1147,7 +1148,7 @@ let pendingEffect=null;
 let effectFeedbackAt=-Infinity;
 let lastOwnEffectStart=-Infinity;
 async function useStarEffect(id){
-  const selection={id};
+  const selection={id,actionRevision:ownActionRevision};
   pendingEffect=selection;
   const previous={effect:effects.get(mine),boost:boosts.get(mine),action:mine[3],pose:poseStart,serverStart:lastOwnEffectStart};
   effectFeedbackAt=performance.now();
@@ -1159,7 +1160,7 @@ async function useStarEffect(id){
   setOwnEffectPose(effect.action);
   starError.hidden=true;
   renderStarShop();
-  requestRoomFrame();
+  requestRoomFrame(performance.now(),true);
   try{
     const result=await command({type:'effect',message:id});
     if(pendingEffect!==selection||presence!=='inside') return;
@@ -1172,7 +1173,7 @@ async function useStarEffect(id){
     if(lastOwnEffectStart===previous.serverStart){
       if(previous.effect) effects.set(mine,previous.effect);else effects.delete(mine);
       if(previous.boost!==undefined) boosts.set(mine,previous.boost);else boosts.delete(mine);
-      if(effect.action&&mine[3]===effect.action){
+      if(selection.actionRevision===ownActionRevision&&effect.action&&mine[3]===effect.action){
         setOwnEffectPose(previous.action);
         poseStart=previous.pose;
       }
@@ -1725,10 +1726,10 @@ function stopRoomFrames(){
   renderTimer=0;
   renderDue=Infinity;
 }
-function requestRoomFrame(when=performance.now()){
+function requestRoomFrame(when=performance.now(),immediate=false){
   if(!roomId||document.hidden||renderFrame) return;
   const now=performance.now();
-  const due=Math.max(when,lastRender+frameInterval);
+  const due=immediate?now:Math.max(when,lastRender+frameInterval);
   if(renderTimer&&renderDue<=due) return;
   clearTimeout(renderTimer);
   renderDue=due;
@@ -2400,7 +2401,7 @@ function setOwnEffectPose(action){
 function applyOwnEffect(action,effect){
   if(!effect||effect.until<=Date.now()||effect.start<=lastOwnEffectStart) return;
   lastOwnEffectStart=effect.start;
-  setOwnEffectPose(action);
+  if(!pendingEffect||pendingEffect.actionRevision===ownActionRevision) setOwnEffectPose(action);
   syncEffect(mine,effect);
   requestRoomFrame();
 }
@@ -2575,7 +2576,7 @@ function receiveRoomMessage(data){
     mine[4]=data.nickname;
     updateNickname();
     if(data.type==='effect') applyOwnEffect(data.action,data.effect);
-    else syncEffect(mine,data.effect);
+    else if(!pendingEffect) syncEffect(mine,data.effect);
     return;
   }
   const player=updatePeer(data);
@@ -2618,20 +2619,21 @@ leave.addEventListener('click',()=>{
 buttons.forEach(button=>button.addEventListener('click',async()=>{
   if(presence!=='inside'||!ready) return;
   const action=button.dataset.action;
-  if(mine[3]!==action){
-    mine[3]=action;
-    poseStart=performance.now();
-    requestRoomFrame();
-    buttons.forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
-    if(!starSheet.hidden) renderStarShop();
-  }
+  ownActionRevision++;
+  setOwnEffectPose(action);
+  const feedback={at:performance.now(),offset:(taps.length%4)*6};
+  taps.push(feedback);
+  requestRoomFrame(feedback.at,true);
   const generation=epoch;
   try{
     await command({type:'tap',action,event:eventId()});
+  }catch(error){
     if(generation!==epoch||presence!=='inside') return;
-    taps.push({at:performance.now(),offset:(taps.length%4)*6});
+    const index=taps.indexOf(feedback);
+    if(index!==-1) taps.splice(index,1);
     requestRoomFrame();
-  }catch(error){if(generation===epoch) report(error);}
+    report(error);
+  }
 }));
 function setRoom(id,title){
   const wish=title?.trim().slice(0,36)||defaultWish;
