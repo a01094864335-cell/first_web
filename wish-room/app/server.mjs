@@ -348,12 +348,11 @@ const server=createServer(async(req,res)=>{
     }else if(data.type==='effect'){
       const effect=Object.hasOwn(effects,data.message)?effects[data.message]:null;
       if(!effect) fail(400,'효과를 확인해 주세요.');
-      if(player.effect?.until>now) fail(409,'효과가 끝나면 다시 쓸 수 있어요.');
       const updated=db.prepare('UPDATE visitors SET stars=stars-CASE WHEN special_until>? THEN 0 ELSE ? END,effect_uses=effect_uses+1 WHERE id=? AND (special_until>? OR stars>=?) RETURNING *').get(now,effect.cost,visitor.id,now,effect.cost);
       if(!updated) fail(409,'별이 부족해요.');
       const enhanced=updated.special_until>now;
       if(effect.action) player.action=effect.action;
-      const start=Date.now();
+      const start=Math.max(Date.now(),(player.effect?.start??0)+1);
       player.effect={id:data.message,start,until:start+(enhanced?enhancedEffectMs[data.message]:effect.ms),enhanced};
       response.special=specialStatus(updated,now);
       response.stars=notifyWallet(visitor);

@@ -408,14 +408,13 @@ export class WishRoom extends DurableObject {
     }else if(data.type==='effect'){
       const effect=Object.hasOwn(effects,data.message)?effects[data.message]:null;
       if(!effect) reject(400,'효과를 확인해 주세요.');
-      if(player.effect?.until>now) reject(409,'효과가 끝나면 다시 쓸 수 있어요.');
       const result=await db.prepare('UPDATE visitors SET stars=stars-CASE WHEN special_until>? THEN 0 ELSE ? END,effect_uses=effect_uses+1 WHERE id=? AND (special_until>? OR stars>=?) RETURNING stars,effect_uses,special_until')
         .bind(now,effect.cost,visitor.id,now,effect.cost).first();
       if(!result) reject(409,'별이 부족해요.');
       stars=result.stars;
       if(effect.action) player.action=effect.action;
       const enhanced=result.special_until>now;
-      const start=Date.now();
+      const start=Math.max(Date.now(),(player.effect?.start??0)+1);
       player.effect={id:data.message,start,until:start+(enhanced?enhancedEffectMs[data.message]:effect.ms),enhanced};
       special=specialStatus(result,now);
     }else reject(400,'지원하지 않는 동작이에요.');
