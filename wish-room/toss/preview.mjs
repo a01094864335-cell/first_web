@@ -23,7 +23,7 @@ http.createServer(async(req,res)=>{
     const file=resolve(root,'.'+(pathname==='/'?'/index.html':pathname));
     if(!file.startsWith(root+'/')){res.writeHead(403);res.end();return;}
     const content=await readFile(file);
-    res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.mp4':'video/mp4'})[extname(file)]||'application/octet-stream');
+    res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.gif':'image/gif','.webp':'image/webp','.mp4':'video/mp4'})[extname(file)]||'application/octet-stream');
     res.end(content);
   }catch{
     if(res.destroyed||res.writableEnded)return;
