@@ -43,11 +43,10 @@ function developer(canvas,mode,time){
   const wrist=[elbow[0]+side*lower*C(f),elbow[1]+lower*S(f)]
   arms.push({shoulder,elbow,wrist,side})
  }
- const sleeve=({shoulder,elbow,wrist})=>{
+ const sleeve=({shoulder,elbow,wrist},color,width)=>{
   const near=p=>p.map((v,i)=>elbow[i]+(v-elbow[i])*.32)
   const d='M'+shoulder+' L'+near(shoulder)+' Q'+elbow+' '+near(wrist)+' L'+wrist
-  path(d,null,ink,52)
-  path(d,null,pink,39)
+  path(d,null,color,width)
  }
  function hand({wrist:[x,y],side}){
   oval(x,y,17,19,cream)
@@ -60,10 +59,36 @@ function developer(canvas,mode,time){
  path('M197 401 Q201 469 220 475 Q255 484 256 461 Q258 484 292 475 Q310 471 315 401Z',cream)
  path('M256 459V412',null)
  c.translate(0,b+hold*(sad?21:pray?9:0))
- path('M178 308 Q148 264 223 260 L308 262 Q365 287 329 311 L337 394 Q339 424 303 423 L211 423 Q172 425 174 396Z',pink)
- path('M185 302 Q207 286 256 305 Q300 283 329 302 M239 308v32 M273 308v32',null,ink,5)
- if(!typing)path('M207 365 Q225 363 229 350 H283 Q291 364 305 365 V396 H207Z',null,'#bc5154',4)
- arms.forEach(sleeve)
+ // Outline the whole garment before filling. No stroke may close the sleeve
+ // at its root, including when the upper arm rotates above horizontal.
+ const body='M182 305 Q153 263 223 260 L292 260 Q356 260 330 305 L336 392 Q340 423 303 423 L211 423 Q172 425 176 392Z'
+ path(body,ink,ink,13)
+ for(const arm of arms)sleeve(arm,ink,60)
+ path(body,pink,null)
+ for(const arm of arms)sleeve(arm,pink,47)
+ path('M190 300 Q206 292 224 299 M288 299 Q304 292 322 300 M239 308v28 M273 308v28',null,ink,5)
+ if(!typing)path('M210 365 Q225 363 229 350 H283 Q291 364 302 365 V396 H210Z',null,'#bc5154',4)
+ // Inside fold from the armpit to the cuff. The other edge stays open at the shoulder.
+ for(const {shoulder:[x,y],elbow:[ex,ey],wrist:[wx,wy],side} of arms){
+  const ax=(ex-x)/49,ay=(ey-y)/49
+  const fx=(wx-ex)/53,fy=(wy-ey)/53
+  const down=Math.min(1,Math.max(0,(ay-.08)*2))
+  if(down>0){
+   const sx=x+ax*21-side*ay*24,sy=y+ay*21+side*ax*24
+   const mx=x+ax*39-side*ay*24,my=y+ay*39+side*ax*24
+   c.save();c.globalAlpha=down
+   path('M'+sx+' '+sy+' L'+mx+' '+my,null,ink,5)
+   c.restore()
+  }
+  if((wx-x)*side<14&&!pray&&!(think&&side===-1)&&!(coffee&&side===1)){
+   const amt=Math.min(1,Math.max(0,(14-(wx-x)*side)/13))
+   const px=ex-side*fy*24,py=ey+side*fx*24
+   const qx=wx-side*fy*24,qy=wy+side*fx*24
+   c.save();c.globalAlpha=amt
+   path('M'+(px+fx*10)+' '+(py+fy*10)+' L'+qx+' '+qy,null,ink,5)
+   c.restore()
+  }
+ }
  c.save();c.translate(256,278+hold*(sad?21:typing?10:pray?14:0));c.rotate(.014*S(u)+(wave?-.084:point?.068:think?-.14:scratch?.095:sad?.12:0)*hold);c.translate(-256,-278)
  c.save();c.translate(256,62);c.rotate(.1*S(u*3)*hold);c.translate(-256,-62)
  for(let i=0;i<2;i++){for(let j=0;j<16;j++)oval(256+28*C(tau*j/16),48+20*S(tau*j/16),i?10:16,i?10:16, i?hat:ink,null);oval(256,48,31,22,hat,null)}
@@ -86,6 +111,17 @@ function developer(canvas,mode,time){
  else if((point||show)&&hold>.6)oval(256,231,7,5+4*S(u*6),red,ink,3)
  else path('M247 229q8 10 17 0',null,ink,5)
  c.restore()
+ // The folded forearm passes in front of the chest and chin.
+ for(const {elbow:[x,y],wrist:[wx,wy],side} of arms){
+  if(!(pray||(think&&side===-1)||(coffee&&side===1)))continue
+  const dx=(wx-x)/53,dy=(wy-y)/53
+  const d='M'+(x+12*dx)+' '+(y+12*dy)+' L'+(wx-10*dx)+' '+(wy-10*dy)
+  c.save();c.lineCap='butt'
+  path(d,null,ink,53)
+  c.lineCap='round'
+  path(d,null,pink,42);oval(wx,wy,21,21,pink,null)
+  c.restore()
+ }
  if(typing){
   box(204,317,104,71,10,'#d3d1da');star(256,353,18)
  }else if(coffee){
