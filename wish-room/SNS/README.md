@@ -1,5 +1,7 @@
 # 소원방 SNS
 
+[개발일기 제작 기준과 다음 편 · 기본 동작 네 가지를 고른 이유](DEV01/series.md)
+
 **개발일기 01 · 주식에 물려서 소원방을 만들었다**
 
 [15초 원본](DEV01/stock/DEV01-stock.mp4) · [모바일](DEV01/stock/mobile.mp4) · [커버](DEV01/stock/cover.jpg) · [게시글](DEV01/stock/caption.txt)
