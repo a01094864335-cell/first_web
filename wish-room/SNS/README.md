@@ -1,5 +1,11 @@
 # 소원방 SNS
 
+**개발일기 01 · 주식에 물려서 소원방을 만들었다**
+
+[15초 원본](DEV01/stock/DEV01-stock.mp4) · [모바일](DEV01/stock/mobile.mp4) · [커버](DEV01/stock/cover.jpg) · [게시글](DEV01/stock/caption.txt)
+
+같은 주식에 물린 친구들이 단톡에서 같은 소원을 빈다는 걸 깨닫고 함께 빌 사이트를 만드는 상황극이다. 손실률과 대화는 연출이다.
+
 **12/22 · 개발일기 01 · 기도하자니까 왜 댑을 춰?**
 [릴스 원본](DEV01/DEV01-1222.mp4) · [모바일](DEV01/DEV01-mobile.mp4) · [커버](DEV01/DEV01-cover.jpg) · [게시글](DEV01/DEV01-caption.txt)
 
