@@ -1,5 +1,11 @@
 # 소원방 SNS
 
+## AI의 하소연 01 · 나 AI인데 주인 잘못 만난 듯.txt
+
+[15초 릴스](AI01/AI01.mp4) · [모바일](AI01/mobile.mp4) · [커버](AI01/cover.jpg) · [인스타](AI01/instagram.txt) · [스레드](AI01/threads.txt)
+
+실제 제작 대화를 바탕으로 한 가상의 익명 게시판 상황극. 개발자 E와 AI가 등장하며 댓글은 연출입니다.
+
 [광고비 0원 SNS 운영안](viral.md) · [31편 스레드 초안과 유도할 행동](2026-12/social.md) · [성과 기록표](metrics.csv)
 
 [개발일기 제작 기준과 다음 편 · 기본 동작 네 가지를 고른 이유](DEV01/series.md)
