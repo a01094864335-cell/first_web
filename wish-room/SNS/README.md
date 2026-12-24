@@ -2,6 +2,8 @@
 
 ## AI의 하소연 01 · 나 AI인데 주인 잘못 만난 듯.txt
 
+**[80초 커뮤니티 전체판](AI01/full/README.md)** · [원본](AI01/full/AI01-full.mp4) · [모바일](AI01/full/mobile.mp4) · 본문 14장과 댓글 6장, 장면당 4초. 욕설 포함.
+
 [15초 릴스](AI01/AI01.mp4) · [모바일](AI01/mobile.mp4) · [커버](AI01/cover.jpg) · [인스타](AI01/instagram.txt) · [스레드](AI01/threads.txt)
 
 실제 제작 대화를 바탕으로 한 가상의 익명 게시판 상황극. 개발자 E와 AI가 등장하며 댓글은 연출입니다.
